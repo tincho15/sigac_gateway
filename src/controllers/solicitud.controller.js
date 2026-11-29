@@ -1,11 +1,20 @@
 const solicitudService = require("../services/solicitud.service");
-const { validateSolicitud } = require("../validators/solicitud.validator");
-const { toSolicitudResponse } = require("../dtos/solicitud.dto");
+const {
+  validateSolicitud,
+  validateUpdateEstado,
+} = require("../validators/solicitud.validator");
+const {
+  toSolicitudResponse,
+  toEstadoResponse,
+} = require("../dtos/solicitud.dto");
 const {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
+  SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
 } = require("../errors/solicitud.errors");
 
 // Alta desde el formulario: la registra el usuario autenticado
@@ -85,4 +94,44 @@ async function listSolicitudes(req, res) {
   }
 }
 
-module.exports = { createSolicitud, listSolicitudes };
+// Cambia el estado de una solicitud (y el de sus expedientes)
+async function updateEstado(req, res) {
+  const { errors, data } = validateUpdateEstado(req.params.id, req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const { solicitud } = await solicitudService.updateEstado({
+      ...data,
+      user: req.user,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      solicitud: toEstadoResponse(solicitud),
+    });
+  } catch (error) {
+    if (error instanceof SolicitudNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudNoAsignadaError) {
+      return res.status(403).json({ status: "error", message: error.message });
+    }
+    if (error instanceof EstadoInvalidoError) {
+      return res.status(400).json({ status: "error", message: error.message });
+    }
+
+    console.error(
+      "Solicitud status update failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudo actualizar el estado de la solicitud",
+    });
+  }
+}
+
+module.exports = { createSolicitud, listSolicitudes, updateEstado };

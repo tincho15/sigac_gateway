@@ -39,4 +39,11 @@ function toSolicitudListItem(solicitud) {
   };
 }
 
-module.exports = { toSolicitudResponse, toSolicitudListItem };
+function toEstadoResponse({ id_solicitud, estado }) {
+  return {
+    id_solicitud,
+    estado: { id_estado: estado.id_estado, nombre: estado.nombre },
+  };
+}
+
+module.exports = { toSolicitudResponse, toSolicitudListItem, toEstadoResponse };

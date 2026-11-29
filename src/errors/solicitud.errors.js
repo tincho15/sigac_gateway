@@ -35,10 +35,35 @@ class EstadoNotFoundError extends Error {
   }
 }
 
+class SolicitudNotFoundError extends Error {
+  constructor() {
+    super("La solicitud indicada no existe");
+    this.name = "SolicitudNotFoundError";
+  }
+}
+
+// El usuario no es administrador y la solicitud no esta asignada a el
+class SolicitudNoAsignadaError extends Error {
+  constructor() {
+    super("No tenés permisos para modificar esta solicitud");
+    this.name = "SolicitudNoAsignadaError";
+  }
+}
+
+class EstadoInvalidoError extends Error {
+  constructor() {
+    super("El estado indicado no existe");
+    this.name = "EstadoInvalidoError";
+  }
+}
+
 module.exports = {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
+  SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
 };

@@ -8,6 +8,9 @@ const {
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
+  SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
 } = require("../errors/solicitud.errors");
 
 // El administrador ve todas las solicitudes. Cualquier otro rol ve unicamente
@@ -160,4 +163,39 @@ async function createSolicitud(data, id_usuario) {
   });
 }
 
-module.exports = { listSolicitudes, createSolicitud };
+// Estados que cierran la solicitud (sus expedientes guardan fecha_fin)
+const ESTADOS_FINALES = [ESTADOS.FINALIZADA, ESTADOS.CANCELADA];
+
+// Cambia el estado de una solicitud y el de todos sus expedientes, en una unica
+// transaccion. El administrador puede cambiar cualquier solicitud; el funcionario,
+// solo las que tiene asignadas. Devuelve { solicitud }.
+async function updateEstado({ id_solicitud, id_estado, user }) {
+  return solicitudRepository.runInTransaction(async (tx) => {
+    const existente = await solicitudRepository.findSolicitudById(tx, id_solicitud);
+    if (!existente) {
+      throw new SolicitudNotFoundError();
+    }
+
+    if (user.rol.nombre !== ROLES.ADMINISTRADOR) {
+      const asignado = await solicitudRepository.findAsignadoVigente(tx, id_solicitud);
+      if (asignado?.id_asignado !== user.id_usuario) {
+        throw new SolicitudNoAsignadaError();
+      }
+    }
+
+    const nuevo = await solicitudRepository.findEstadoById(tx, id_estado);
+    if (!nuevo) {
+      throw new EstadoInvalidoError();
+    }
+
+    // fecha_fin es la fecha de cierre (estados finales) o null si no esta cerrada
+    const fechaFin = ESTADOS_FINALES.includes(nuevo.nombre) ? new Date() : null;
+
+    const solicitud = await solicitudRepository.updateEstado(tx, id_solicitud, nuevo.id_estado);
+    await solicitudRepository.updateExpedientesEstado(tx, id_solicitud, nuevo.id_estado, fechaFin);
+
+    return { solicitud };
+  });
+}
+
+module.exports = { listSolicitudes, createSolicitud, updateEstado };
