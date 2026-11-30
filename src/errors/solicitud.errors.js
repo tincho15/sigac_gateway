@@ -1,3 +1,4 @@
+
 class TipoSolicitudNotFoundError extends Error {
   constructor() {
     super("El tipo de solicitud indicado no existe");
@@ -50,6 +51,14 @@ class SolicitudNoAsignadaError extends Error {
   }
 }
 
+// El usuario no tiene permisos para consultar el detalle de la solicitud
+class SolicitudAccessDeniedError extends Error {
+  constructor() {
+    super("No tenés permisos para ver esta solicitud");
+    this.name = "SolicitudAccessDeniedError";
+  }
+}
+
 class EstadoInvalidoError extends Error {
   constructor() {
     super("El estado indicado no existe");
@@ -65,5 +74,6 @@ module.exports = {
   EstadoNotFoundError,
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
+  SolicitudAccessDeniedError,
   EstadoInvalidoError,
 };
