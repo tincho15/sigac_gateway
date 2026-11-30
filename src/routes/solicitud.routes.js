@@ -25,10 +25,20 @@ router.post(
 
 // Asignar o reasignar una solicitud a un funcionario
 router.post(
-    "/:id/asignaciones",
-    authenticate,
-    authorizeRoles(ROLES.ADMINISTRADOR),
-    asignacionController.createAsignacion
+  "/:id/asignaciones",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR),
+  asignacionController.createAsignacion
+);
+
+// Detalle de una solicitud
+// Pueden acceder los dos roles; el service restringe a los no administradores
+// a las solicitudes que tienen asignadas
+router.get(
+  "/:id",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  solicitudController.getSolicitudDetalle
 );
 
 module.exports = router;
