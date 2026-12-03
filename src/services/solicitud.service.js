@@ -34,7 +34,7 @@ async function listSolicitudes(user, page = 1, limit = 10) {
 }
 
 // Campos que, si ambos lados tienen valor, deben coincidir con el expediente registrado
-const CAMPOS_COMPARABLES = ["numero", "ficha", "nro_archivo"];
+const CAMPOS_COMPARABLES = ["ficha", "nro_archivo"];
 
 function findMissing(requested, found) {
   const foundSet = new Set(found);
@@ -136,6 +136,7 @@ async function resolveExpedientes(tx, expedientes) {
 // Registra una solicitud cargada por formulario, con sus expedientes, en una
 // unica transaccion. Recibe los datos ya validados por validateSolicitud.
 // Queda en estado Pendiente y sin asignaciones (pendiente de asignacion).
+// fecha_inicio la asigna la base al crearla; fecha_fin queda vacia hasta que se finalice.
 async function createSolicitud(data, id_usuario) {
   return solicitudRepository.runInTransaction(async (tx) => {
     const tipo = await solicitudRepository.findTipoById(tx, data.id_tipo);

@@ -14,7 +14,8 @@ function toUsuarioResumen(usuario) {
 function toSolicitudResponse(solicitud) {
   return {
     id_solicitud: solicitud.id_solicitud,
-    fecha: solicitud.fecha,
+    fecha_inicio: solicitud.fecha_inicio,
+    fecha_fin: solicitud.fecha_fin,
     origen: solicitud.origen,
     observaciones: solicitud.observaciones,
     id_usuario: solicitud.id_usuario,
@@ -22,14 +23,12 @@ function toSolicitudResponse(solicitud) {
     estado: solicitud.estado,
     pendiente_asignacion: solicitud._count.asignaciones === 0,
     expedientes: solicitud.solicitudesExpedientes.map(
-      ({ expediente, estado, observaciones }) => ({
+      ({ expediente, observaciones }) => ({
         id_expediente: expediente.id_expediente,
         iue: expediente.iue,
-        numero: expediente.numero,
         ficha: expediente.ficha,
         nro_archivo: expediente.nro_archivo,
         id_juzgado: expediente.id_juzgado,
-        estado,
         observaciones,
       })
     ),
@@ -41,7 +40,8 @@ function toSolicitudListItem(solicitud) {
 
   return {
     id_solicitud: solicitud.id_solicitud,
-    fecha: solicitud.fecha,
+    fecha_inicio: solicitud.fecha_inicio,
+    fecha_fin: solicitud.fecha_fin,
     origen: solicitud.origen,
     tipo: solicitud.tipo,
     estado: solicitud.estado,
@@ -55,7 +55,8 @@ function toSolicitudDetalleResponse(solicitud) {
 
   return {
     id_solicitud: solicitud.id_solicitud,
-    fecha: solicitud.fecha,
+    fecha_inicio: solicitud.fecha_inicio,
+    fecha_fin: solicitud.fecha_fin,
     origen: solicitud.origen,
     observaciones: solicitud.observaciones,
     tipo: solicitud.tipo,
@@ -72,10 +73,7 @@ function toSolicitudDetalleResponse(solicitud) {
       : null,
     expedientes: solicitud.solicitudesExpedientes.map((se) => ({
       ...se.expediente,
-      estado: se.estado,
       observaciones: se.observaciones,
-      fecha_inicio: se.fecha_inicio,
-      fecha_fin: se.fecha_fin,
     })),
     documentos: solicitud.documentos,
     historial: solicitud.historiales.map((h) => ({

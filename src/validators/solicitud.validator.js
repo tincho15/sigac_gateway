@@ -21,13 +21,12 @@ const SOLICITUD_FIELDS = new Set([
 const EXPEDIENTE_REFERENCIA_FIELDS = new Set(["id_expediente", "observaciones"]);
 const EXPEDIENTE_DATOS_FIELDS = new Set([
   "iue",
-  "numero",
   "ficha",
   "nro_archivo",
   "id_juzgado",
   "observaciones",
 ]);
-const EXPEDIENTE_IDENTIFICADORES = ["iue", "numero", "ficha", "nro_archivo"];
+const EXPEDIENTE_IDENTIFICADORES = ["iue", "ficha", "nro_archivo"];
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -111,12 +110,6 @@ function validateExpedienteDatos(item, prefix, errors) {
   const errorCount = errors.length;
   const datos = {
     iue: normalizeIue(item.iue, `${prefix}.iue`, errors),
-    numero: readOptionalString(
-      item.numero,
-      `${prefix}.numero`,
-      EXPEDIENTE_CAMPO_MAX_LENGTH,
-      errors
-    ),
     ficha: readOptionalString(
       item.ficha,
       `${prefix}.ficha`,
@@ -162,11 +155,11 @@ function expedienteKey(expediente) {
     return `id:${expediente.id_expediente}`;
   }
 
-  const { iue, numero, ficha, nro_archivo, id_juzgado } = expediente.datos;
+  const { iue, ficha, nro_archivo, id_juzgado } = expediente.datos;
   if (iue) {
     return `iue:${iue}`;
   }
-  return `datos:${JSON.stringify([id_juzgado, numero, ficha, nro_archivo])}`;
+  return `datos:${JSON.stringify([id_juzgado, ficha, nro_archivo])}`;
 }
 
 function validateExpedientes(expedientes, errors) {
@@ -218,7 +211,7 @@ function validateExpedientes(expedientes, errors) {
  * Valida y normaliza los datos de negocio de una solicitud.
  *
  * Cada expediente es { id_expediente, observaciones? } para uno ya registrado, o
- * { iue?, numero?, ficha?, nro_archivo?, id_juzgado, observaciones? } con sus datos.
+ * { iue?, ficha?, nro_archivo?, id_juzgado, observaciones? } con sus datos.
  *
  * @returns {{ errors: string[], data: {
  *   id_tipo: number, origen: string, observaciones: string|null,
