@@ -1,6 +1,6 @@
 const solicitudRepository = require("../repositories/solicitud.repository");
 const { toSolicitudListItem } = require("../dtos/solicitud.dto");
-const { ROLES, ESTADOS } = require("../utils/constants");
+const { ROLES, ESTADOS, ESTADOS_FINALES } = require("../utils/constants");
 const {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
@@ -8,6 +8,9 @@ const {
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
   SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  SolicitudCerradaError,
+  ExpedienteInvalidoError,
   SolicitudAccessDeniedError,
 } = require("../errors/solicitud.errors");
 
@@ -32,6 +35,9 @@ async function listSolicitudes(user, page = 1, limit = 10) {
     solicitudes: solicitudes.map(toSolicitudListItem),
   };
 }
+
+// Un expediente se identifica por al menos uno de estos campos
+const EXPEDIENTE_IDENTIFICADORES = ["iue", "ficha", "nro_archivo"];
 
 // Campos que, si ambos lados tienen valor, deben coincidir con el expediente registrado
 const CAMPOS_COMPARABLES = ["ficha", "nro_archivo"];
@@ -187,4 +193,125 @@ async function getSolicitudDetalle({ id_solicitud, user }) {
   return solicitud;
 }
 
-module.exports = { listSolicitudes, createSolicitud, getSolicitudDetalle };
+// Corrige los datos de los expedientes ya registrados que lo pidan en la edicion.
+// Despues de aplicar los cambios, cada expediente debe conservar al menos un
+// identificador, su IUE no puede ser de otro expediente y, si tiene ubicacion,
+// debe seguir en el juzgado de esa ubicacion.
+async function aplicarCambiosExpedientes(tx, expedientes) {
+  const conCambios = [...expedientes.entries()].filter(
+    ([, item]) => item.cambios !== undefined && Object.keys(item.cambios).length > 0
+  );
+  if (conCambios.length === 0) {
+    return;
+  }
+
+  const ids = conCambios.map(([, item]) => item.id_expediente);
+  const existentes = await solicitudRepository.findExpedientesParaEdicion(tx, ids);
+  const faltantes = findMissing(ids, existentes.map((expediente) => expediente.id_expediente));
+  if (faltantes.length > 0) {
+    throw new ExpedienteNotFoundError(faltantes);
+  }
+
+  const idsJuzgado = conCambios
+    .map(([, item]) => item.cambios.id_juzgado)
+    .filter((id) => id !== undefined);
+  if (idsJuzgado.length > 0) {
+    const encontrados = await solicitudRepository.findJuzgadoIds(tx, [...new Set(idsJuzgado)]);
+    const faltantesJuzgado = findMissing(idsJuzgado, encontrados);
+    if (faltantesJuzgado.length > 0) {
+      throw new JuzgadoNotFoundError(faltantesJuzgado);
+    }
+  }
+
+  const porId = new Map(existentes.map((expediente) => [expediente.id_expediente, expediente]));
+
+  for (const [index, { id_expediente, cambios }] of conCambios) {
+    const existente = porId.get(id_expediente);
+    const resultado = { ...existente, ...cambios };
+
+    if (EXPEDIENTE_IDENTIFICADORES.every((campo) => !resultado[campo])) {
+      throw new ExpedienteInvalidoError(
+        `expedientes[${index}] debe conservar al menos uno de: ${EXPEDIENTE_IDENTIFICADORES.join(", ")}`
+      );
+    }
+
+    if (existente.ubicacion && existente.ubicacion.id_juzgado !== resultado.id_juzgado) {
+      throw new ExpedienteInconsistenteError(
+        `expedientes[${index}]: el expediente tiene una ubicacion asignada en otro juzgado`
+      );
+    }
+
+    if (cambios.iue && cambios.iue !== existente.iue) {
+      const [otro] = await solicitudRepository.findExpedientesByIues(tx, [cambios.iue]);
+      if (otro && otro.id_expediente !== id_expediente) {
+        throw new ExpedienteInconsistenteError(
+          `expedientes[${index}]: el IUE ${cambios.iue} ya pertenece a otro expediente`
+        );
+      }
+    }
+
+    await solicitudRepository.updateExpediente(tx, id_expediente, cambios);
+  }
+}
+
+// Modifica los datos de una solicitud (CU-11) en una unica transaccion: si algo
+// falla no se guarda nada y la solicitud conserva sus datos originales. Recibe los
+// cambios ya validados por validateUpdateSolicitud y devuelve el detalle actualizado.
+// El administrador puede editar cualquier solicitud; el resto de los usuarios, solo
+// las que tienen asignadas. Las solicitudes finalizadas o canceladas no se editan.
+async function updateSolicitud({ id_solicitud, cambios, user }) {
+  await solicitudRepository.runInTransaction(async (tx) => {
+    const solicitud = await solicitudRepository.findSolicitudParaEdicion(tx, id_solicitud);
+    if (!solicitud) {
+      throw new SolicitudNotFoundError();
+    }
+
+    if (
+      user.rol.nombre !== ROLES.ADMINISTRADOR &&
+      !solicitud.asignaciones.some((asignacion) => asignacion.id_asignado === user.id_usuario)
+    ) {
+      throw new SolicitudNoAsignadaError();
+    }
+
+    if (ESTADOS_FINALES.includes(solicitud.estado.nombre)) {
+      throw new SolicitudCerradaError();
+    }
+
+    const { expedientes, ...datos } = cambios;
+
+    if (datos.id_tipo !== undefined) {
+      const tipo = await solicitudRepository.findTipoById(tx, datos.id_tipo);
+      if (!tipo) {
+        throw new TipoSolicitudNotFoundError();
+      }
+    }
+
+    if (expedientes !== undefined) {
+      await aplicarCambiosExpedientes(tx, expedientes);
+
+      // Los datos ya se corrigieron: el resto es igual que en el alta
+      const resueltos = await resolveExpedientes(
+        tx,
+        expedientes.map((item) =>
+          item.cambios === undefined
+            ? item
+            : { id_expediente: item.id_expediente, observaciones: item.observaciones }
+        )
+      );
+      await solicitudRepository.replaceExpedientes(tx, id_solicitud, resueltos);
+    }
+
+    if (Object.keys(datos).length > 0) {
+      await solicitudRepository.updateSolicitud(tx, id_solicitud, datos);
+    }
+  });
+
+  return solicitudRepository.findDetalleById(id_solicitud);
+}
+
+module.exports = {
+  listSolicitudes,
+  createSolicitud,
+  updateSolicitud,
+  getSolicitudDetalle,
+};

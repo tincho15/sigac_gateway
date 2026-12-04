@@ -42,6 +42,30 @@ class SolicitudNotFoundError extends Error {
   }
 }
 
+// El usuario no es administrador y la solicitud no esta asignada a el
+class SolicitudNoAsignadaError extends Error {
+  constructor() {
+    super("No tenés permisos para modificar esta solicitud");
+    this.name = "SolicitudNoAsignadaError";
+  }
+}
+
+// Las solicitudes finalizadas o canceladas no se editan: primero hay que reabrirlas
+class SolicitudCerradaError extends Error {
+  constructor() {
+    super("No se puede modificar una solicitud finalizada o cancelada");
+    this.name = "SolicitudCerradaError";
+  }
+}
+
+// Los cambios pedidos dejarian un expediente con datos invalidos
+class ExpedienteInvalidoError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ExpedienteInvalidoError";
+  }
+}
+
 class SolicitudAccessDeniedError extends Error {
   constructor() {
     super("No tenés permisos para ver esta solicitud");
@@ -56,5 +80,8 @@ module.exports = {
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
   SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  SolicitudCerradaError,
+  ExpedienteInvalidoError,
   SolicitudAccessDeniedError,
 };

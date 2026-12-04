@@ -27,6 +27,13 @@ const EXPEDIENTE_DATOS_FIELDS = new Set([
   "observaciones",
 ]);
 const EXPEDIENTE_IDENTIFICADORES = ["iue", "ficha", "nro_archivo"];
+// En la edicion, un expediente ya registrado puede traer ademas los datos a corregir
+const EXPEDIENTE_EDICION_FIELDS = new Set([
+  "id_expediente",
+  "observaciones",
+  ...EXPEDIENTE_IDENTIFICADORES,
+  "id_juzgado",
+]);
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -149,6 +156,52 @@ function validateExpedienteDatos(item, prefix, errors) {
   return { datos, observaciones };
 }
 
+// Expediente ya registrado, en la edicion de una solicitud. Ademas de las
+// observaciones del vinculo, puede corregir sus datos: solo cambian los campos
+// enviados y null borra un identificador. Que el expediente conserve al menos un
+// identificador lo verifica el service, porque depende de los datos guardados.
+function validateExpedienteEdicion(item, prefix, errors) {
+  checkUnknownFields(item, EXPEDIENTE_EDICION_FIELDS, `${prefix}: `, errors);
+
+  if (!isPositiveInt(item.id_expediente)) {
+    errors.push(`${prefix}.id_expediente debe ser un entero positivo`);
+  }
+
+  const cambios = {};
+
+  if (Object.hasOwn(item, "iue")) {
+    cambios.iue = normalizeIue(item.iue, `${prefix}.iue`, errors);
+  }
+  for (const campo of ["ficha", "nro_archivo"]) {
+    if (Object.hasOwn(item, campo)) {
+      cambios[campo] = readOptionalString(
+        item[campo],
+        `${prefix}.${campo}`,
+        EXPEDIENTE_CAMPO_MAX_LENGTH,
+        errors
+      );
+    }
+  }
+  if (Object.hasOwn(item, "id_juzgado")) {
+    if (isPositiveInt(item.id_juzgado)) {
+      cambios.id_juzgado = item.id_juzgado;
+    } else {
+      errors.push(`${prefix}.id_juzgado debe ser un entero positivo`);
+    }
+  }
+
+  return {
+    id_expediente: item.id_expediente,
+    observaciones: readOptionalString(
+      item.observaciones,
+      `${prefix}.observaciones`,
+      OBSERVACIONES_MAX_LENGTH,
+      errors
+    ),
+    cambios,
+  };
+}
+
 // Clave para detectar el mismo expediente repetido dentro de la solicitud
 function expedienteKey(expediente) {
   if (expediente.id_expediente !== undefined) {
@@ -162,7 +215,8 @@ function expedienteKey(expediente) {
   return `datos:${JSON.stringify([id_juzgado, ficha, nro_archivo])}`;
 }
 
-function validateExpedientes(expedientes, errors) {
+// Con edicion: true, los expedientes indicados por id pueden corregir sus datos
+function validateExpedientes(expedientes, errors, { edicion = false } = {}) {
   if (!Array.isArray(expedientes) || expedientes.length === 0) {
     errors.push("expedientes es obligatorio y debe tener al menos un expediente");
     return [];
@@ -184,9 +238,14 @@ function validateExpedientes(expedientes, errors) {
     }
 
     const errorCount = errors.length;
-    const expediente = Object.hasOwn(item, "id_expediente")
-      ? validateExpedienteReferencia(item, prefix, errors)
-      : validateExpedienteDatos(item, prefix, errors);
+    let expediente;
+    if (!Object.hasOwn(item, "id_expediente")) {
+      expediente = validateExpedienteDatos(item, prefix, errors);
+    } else if (edicion) {
+      expediente = validateExpedienteEdicion(item, prefix, errors);
+    } else {
+      expediente = validateExpedienteReferencia(item, prefix, errors);
+    }
 
     if (errors.length > errorCount) {
       return;
@@ -270,4 +329,73 @@ function validateSolicitudId(id) {
   return { errors, data: { id_solicitud } };
 }
 
-module.exports = { validateSolicitud, validateSolicitudId };
+/**
+ * Valida la edicion de una solicitud (PATCH /solicitudes/:id). Todos los campos
+ * son opcionales, pero debe enviarse al menos uno; solo cambian los enviados.
+ *
+ * Si se envia expedientes, es la lista completa de la solicitud: los vinculados
+ * que no esten en la lista se desvinculan y las observaciones de cada vinculo se
+ * reemplazan por las enviadas. Cada expediente es { id_expediente, observaciones?,
+ * iue?, ficha?, nro_archivo?, id_juzgado? } para uno ya registrado (los datos
+ * enviados se corrigen en el expediente) o { iue?, ficha?, nro_archivo?, id_juzgado,
+ * observaciones? } para agregar uno por sus datos, igual que en el alta.
+ *
+ * @returns {{ errors: string[], data: { id_solicitud: number, cambios: object } }}
+ */
+function validateUpdateSolicitud(id, body) {
+  const { errors, data } = validateSolicitudId(id);
+  const cambios = {};
+
+  if (!isPlainObject(body)) {
+    errors.push("El cuerpo de la solicitud debe ser un objeto");
+    return { errors, data: { ...data, cambios } };
+  }
+
+  checkUnknownFields(body, SOLICITUD_FIELDS, "", errors);
+
+  if (Object.hasOwn(body, "id_tipo")) {
+    if (isPositiveInt(body.id_tipo)) {
+      cambios.id_tipo = body.id_tipo;
+    } else {
+      errors.push("id_tipo debe ser un entero positivo");
+    }
+  }
+
+  if (Object.hasOwn(body, "origen")) {
+    const origen = typeof body.origen === "string" ? body.origen.trim() : "";
+    if (!origen || origen.length > ORIGEN_MAX_LENGTH) {
+      errors.push(`origen no puede quedar vacio y admite hasta ${ORIGEN_MAX_LENGTH} caracteres`);
+    } else {
+      cambios.origen = origen;
+    }
+  }
+
+  if (Object.hasOwn(body, "observaciones")) {
+    cambios.observaciones = readOptionalString(
+      body.observaciones,
+      "observaciones",
+      OBSERVACIONES_MAX_LENGTH,
+      errors
+    );
+  }
+
+  if (Object.hasOwn(body, "expedientes")) {
+    cambios.expedientes = validateExpedientes(body.expedientes, errors, {
+      edicion: true,
+    });
+  }
+
+  if (![...SOLICITUD_FIELDS].some((field) => Object.hasOwn(body, field))) {
+    errors.push(
+      `Debe enviarse al menos un campo a modificar: ${[...SOLICITUD_FIELDS].join(", ")}`
+    );
+  }
+
+  return { errors, data: { ...data, cambios } };
+}
+
+module.exports = {
+  validateSolicitud,
+  validateSolicitudId,
+  validateUpdateSolicitud,
+};
