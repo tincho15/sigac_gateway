@@ -41,4 +41,13 @@ router.get(
   solicitudController.getSolicitudDetalle
 );
 
+// Modificar los datos de una solicitud: administrador (cualquiera) o funcionario
+// (solo las asignadas, lo restringe el service)
+router.patch(
+  "/:id",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  solicitudController.updateSolicitud
+);
+
 module.exports = router;
