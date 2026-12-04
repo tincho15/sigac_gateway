@@ -50,9 +50,10 @@ function toSolicitudListItem(solicitud) {
   };
 }
 
-function toEstadoResponse({ id_solicitud, estado }) {
+function toEstadoResponse({ id_solicitud, fecha_fin, estado }) {
   return {
     id_solicitud,
+    fecha_fin,
     estado: { id_estado: estado.id_estado, nombre: estado.nombre },
   };
 }

@@ -120,23 +120,16 @@ async function findAsignadoVigente(tx, id_solicitud) {
   });
 }
 
-async function updateEstado(tx, id_solicitud, id_estado) {
+// El estado y fecha_fin pertenecen a la solicitud (no a cada expediente)
+async function updateEstado(tx, id_solicitud, { id_estado, fecha_fin }) {
   return tx.solicitud.update({
     where: { id_solicitud },
-    data: { id_estado },
+    data: { id_estado, fecha_fin },
     select: {
       id_solicitud: true,
+      fecha_fin: true,
       estado: { select: { id_estado: true, nombre: true } },
     },
-  });
-}
-
-// Los expedientes de la solicitud siguen el estado de la solicitud.
-// fecha_fin es la fecha de cierre (estados finales) o null si no está cerrada.
-async function updateExpedientesEstado(tx, id_solicitud, id_estado, fecha_fin) {
-  return tx.solicitudExpediente.updateMany({
-    where: { id_solicitud },
-    data: { id_estado, fecha_fin },
   });
 }
 
@@ -256,5 +249,4 @@ module.exports = {
   findEstadoById,
   findAsignadoVigente,
   updateEstado,
-  updateExpedientesEstado,
 };

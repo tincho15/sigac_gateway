@@ -11,7 +11,11 @@ const ESTADOS = {
     CANCELADA: "Cancelada",
 };
 
+// Estados que cierran la solicitud: al pasar a uno de ellos se registra fecha_fin
+const ESTADOS_FINALES = [ESTADOS.FINALIZADA, ESTADOS.CANCELADA];
+
 module.exports = {
     ROLES,
     ESTADOS,
+    ESTADOS_FINALES,
 };

@@ -126,13 +126,15 @@ async function updateEstado(req, res) {
       return res.status(400).json({ status: "error", message: error.message });
     }
 
+    // La transaccion se revirtio: la solicitud conserva su estado anterior
     console.error(
       "Solicitud status update failed:",
       error instanceof Error ? error.name : "Unknown error"
     );
     return res.status(500).json({
       status: "error",
-      message: "No se pudo actualizar el estado de la solicitud",
+      message:
+        "No se pudo actualizar el estado de la solicitud. Por favor, intente nuevamente",
     });
   }
 }

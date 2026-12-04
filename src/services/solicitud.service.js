@@ -1,6 +1,6 @@
 const solicitudRepository = require("../repositories/solicitud.repository");
 const { toSolicitudListItem } = require("../dtos/solicitud.dto");
-const { ROLES, ESTADOS } = require("../utils/constants");
+const { ROLES, ESTADOS, ESTADOS_FINALES } = require("../utils/constants");
 const {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
@@ -164,12 +164,11 @@ async function createSolicitud(data, id_usuario) {
   });
 }
 
-// Estados que cierran la solicitud (sus expedientes guardan fecha_fin)
-const ESTADOS_FINALES = [ESTADOS.FINALIZADA, ESTADOS.CANCELADA];
-
-// Cambia el estado de una solicitud y el de todos sus expedientes, en una unica
-// transaccion. El administrador puede cambiar cualquier solicitud; el funcionario,
-// solo las que tiene asignadas. Devuelve { solicitud }.
+// Cambia el estado de una solicitud en una unica transaccion: si algo falla no se
+// guarda nada y la solicitud conserva su estado anterior. Se puede pasar de
+// cualquier estado a cualquier otro. El administrador puede cambiar cualquier
+// solicitud; el resto de los usuarios, solo las que tienen asignadas.
+// Devuelve { solicitud }.
 async function updateEstado({ id_solicitud, id_estado, user }) {
   return solicitudRepository.runInTransaction(async (tx) => {
     const existente = await solicitudRepository.findSolicitudById(tx, id_solicitud);
@@ -189,11 +188,14 @@ async function updateEstado({ id_solicitud, id_estado, user }) {
       throw new EstadoInvalidoError();
     }
 
-    // fecha_fin es la fecha de cierre (estados finales) o null si no esta cerrada
-    const fechaFin = ESTADOS_FINALES.includes(nuevo.nombre) ? new Date() : null;
+    // fecha_fin es la fecha de cierre (estados finales) o null si queda abierta
+    // (tambien si se reabre una solicitud que estaba finalizada o cancelada)
+    const fecha_fin = ESTADOS_FINALES.includes(nuevo.nombre) ? new Date() : null;
 
-    const solicitud = await solicitudRepository.updateEstado(tx, id_solicitud, nuevo.id_estado);
-    await solicitudRepository.updateExpedientesEstado(tx, id_solicitud, nuevo.id_estado, fechaFin);
+    const solicitud = await solicitudRepository.updateEstado(tx, id_solicitud, {
+      id_estado: nuevo.id_estado,
+      fecha_fin,
+    });
 
     return { solicitud };
   });
