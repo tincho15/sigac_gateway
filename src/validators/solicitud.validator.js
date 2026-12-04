@@ -254,6 +254,28 @@ function validateSolicitud(body) {
   return { errors, data };
 }
 
+/**
+ * Valida el id de la solicitud (viene en la URL, siempre como texto) y el
+ * id del nuevo estado (viene en el cuerpo).
+ *
+ * @returns {{ errors: string[], data: { id_solicitud: number, id_estado: number } }}
+ */
+function validateUpdateEstado(id, body) {
+  const errors = [];
+  const id_solicitud = Number(id);
+
+  if (!/^[1-9]\d*$/.test(id) || !isPositiveInt(id_solicitud)) {
+    errors.push("id debe ser un entero positivo");
+  }
+
+  const id_estado = isPlainObject(body) ? body.id_estado : undefined;
+  if (!isPositiveInt(id_estado)) {
+    errors.push("id_estado debe ser un entero positivo");
+  }
+
+  return { errors, data: { id_solicitud, id_estado } };
+}
+
 function validateSolicitudId(id) {
   const errors = [];
   const id_solicitud = Number(id);
@@ -270,4 +292,4 @@ function validateSolicitudId(id) {
   return { errors, data: { id_solicitud } };
 }
 
-module.exports = { validateSolicitud, validateSolicitudId };
+module.exports = { validateSolicitud, validateUpdateEstado, validateSolicitudId };

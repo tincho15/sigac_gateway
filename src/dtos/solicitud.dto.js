@@ -50,6 +50,14 @@ function toSolicitudListItem(solicitud) {
   };
 }
 
+function toEstadoResponse({ id_solicitud, fecha_fin, estado }) {
+  return {
+    id_solicitud,
+    fecha_fin,
+    estado: { id_estado: estado.id_estado, nombre: estado.nombre },
+  };
+}
+
 function toSolicitudDetalleResponse(solicitud) {
   const [asignacionActual] = solicitud.asignaciones;
 
@@ -89,5 +97,6 @@ function toSolicitudDetalleResponse(solicitud) {
 module.exports = {
   toSolicitudResponse,
   toSolicitudListItem,
+  toEstadoResponse,
   toSolicitudDetalleResponse,
 };

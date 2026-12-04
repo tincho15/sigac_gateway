@@ -1,10 +1,12 @@
 const solicitudService = require("../services/solicitud.service");
 const {
   validateSolicitud,
+  validateUpdateEstado,
   validateSolicitudId,
 } = require("../validators/solicitud.validator");
 const {
   toSolicitudResponse,
+  toEstadoResponse,
   toSolicitudDetalleResponse,
 } = require("../dtos/solicitud.dto");
 const {
@@ -13,6 +15,8 @@ const {
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
   SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
   SolicitudAccessDeniedError,
 } = require("../errors/solicitud.errors");
 
@@ -93,6 +97,48 @@ async function listSolicitudes(req, res) {
   }
 }
 
+// Cambia el estado de una solicitud (y el de sus expedientes)
+async function updateEstado(req, res) {
+  const { errors, data } = validateUpdateEstado(req.params.id, req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const { solicitud } = await solicitudService.updateEstado({
+      ...data,
+      user: req.user,
+    });
+
+    return res.status(200).json({
+      status: "success",
+      solicitud: toEstadoResponse(solicitud),
+    });
+  } catch (error) {
+    if (error instanceof SolicitudNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudNoAsignadaError) {
+      return res.status(403).json({ status: "error", message: error.message });
+    }
+    if (error instanceof EstadoInvalidoError) {
+      return res.status(400).json({ status: "error", message: error.message });
+    }
+
+    // La transaccion se revirtio: la solicitud conserva su estado anterior
+    console.error(
+      "Solicitud status update failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message:
+        "No se pudo actualizar el estado de la solicitud. Por favor, intente nuevamente",
+    });
+  }
+}
+
 async function getSolicitudDetalle(req, res) {
   const { errors, data } = validateSolicitudId(req.params.id);
 
@@ -124,4 +170,9 @@ async function getSolicitudDetalle(req, res) {
   }
 }
 
-module.exports = { createSolicitud, listSolicitudes, getSolicitudDetalle };
+module.exports = {
+  createSolicitud,
+  listSolicitudes,
+  updateEstado,
+  getSolicitudDetalle,
+};

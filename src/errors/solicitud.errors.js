@@ -42,6 +42,21 @@ class SolicitudNotFoundError extends Error {
   }
 }
 
+// El usuario no es administrador y la solicitud no esta asignada a el
+class SolicitudNoAsignadaError extends Error {
+  constructor() {
+    super("No tenés permisos para modificar esta solicitud");
+    this.name = "SolicitudNoAsignadaError";
+  }
+}
+
+class EstadoInvalidoError extends Error {
+  constructor() {
+    super("El estado indicado no existe");
+    this.name = "EstadoInvalidoError";
+  }
+}
+
 class SolicitudAccessDeniedError extends Error {
   constructor() {
     super("No tenés permisos para ver esta solicitud");
@@ -56,5 +71,7 @@ module.exports = {
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
   SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
   SolicitudAccessDeniedError,
 };

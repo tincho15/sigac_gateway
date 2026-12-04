@@ -1,6 +1,6 @@
 const solicitudRepository = require("../repositories/solicitud.repository");
 const { toSolicitudListItem } = require("../dtos/solicitud.dto");
-const { ROLES, ESTADOS } = require("../utils/constants");
+const { ROLES, ESTADOS, ESTADOS_FINALES } = require("../utils/constants");
 const {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
@@ -8,6 +8,8 @@ const {
   ExpedienteInconsistenteError,
   EstadoNotFoundError,
   SolicitudNotFoundError,
+  SolicitudNoAsignadaError,
+  EstadoInvalidoError,
   SolicitudAccessDeniedError,
 } = require("../errors/solicitud.errors");
 
@@ -162,6 +164,43 @@ async function createSolicitud(data, id_usuario) {
   });
 }
 
+// Cambia el estado de una solicitud en una unica transaccion: si algo falla no se
+// guarda nada y la solicitud conserva su estado anterior. Se puede pasar de
+// cualquier estado a cualquier otro. El administrador puede cambiar cualquier
+// solicitud; el resto de los usuarios, solo las que tienen asignadas.
+// Devuelve { solicitud }.
+async function updateEstado({ id_solicitud, id_estado, user }) {
+  return solicitudRepository.runInTransaction(async (tx) => {
+    const existente = await solicitudRepository.findSolicitudById(tx, id_solicitud);
+    if (!existente) {
+      throw new SolicitudNotFoundError();
+    }
+
+    if (user.rol.nombre !== ROLES.ADMINISTRADOR) {
+      const asignado = await solicitudRepository.findAsignadoVigente(tx, id_solicitud);
+      if (asignado?.id_asignado !== user.id_usuario) {
+        throw new SolicitudNoAsignadaError();
+      }
+    }
+
+    const nuevo = await solicitudRepository.findEstadoById(tx, id_estado);
+    if (!nuevo) {
+      throw new EstadoInvalidoError();
+    }
+
+    // fecha_fin es la fecha de cierre (estados finales) o null si queda abierta
+    // (tambien si se reabre una solicitud que estaba finalizada o cancelada)
+    const fecha_fin = ESTADOS_FINALES.includes(nuevo.nombre) ? new Date() : null;
+
+    const solicitud = await solicitudRepository.updateEstado(tx, id_solicitud, {
+      id_estado: nuevo.id_estado,
+      fecha_fin,
+    });
+
+    return { solicitud };
+  });
+}
+
 // Un Administrador ve cualquier solicitud; el resto solo las que tiene asignadas
 // actualmente (asignacion sin fecha_fin)
 function canViewSolicitud(user, solicitud) {
@@ -187,4 +226,9 @@ async function getSolicitudDetalle({ id_solicitud, user }) {
   return solicitud;
 }
 
-module.exports = { listSolicitudes, createSolicitud, getSolicitudDetalle };
+module.exports = {
+  listSolicitudes,
+  createSolicitud,
+  updateEstado,
+  getSolicitudDetalle,
+};
