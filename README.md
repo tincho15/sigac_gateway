@@ -112,6 +112,7 @@ Al cambiar el schema, ejecutar `npm run db:migrate -- --name descripcion_del_cam
 - `POST /users`: crea un usuario a partir de `email`, `nombre` e `id_rol`. Devuelve `201` con los datos del usuario y la contraseña generada, `400` si los datos son invalidos o el rol no existe y `409` si el email ya esta registrado. La contraseña se guarda hasheada con bcrypt, por lo que esta respuesta es la unica vez que puede verse en claro.
 - `PATCH /users/:id`: actualiza parcialmente `email`, `nombre`, `id_rol` o `activo`. Debe enviarse al menos un campo; los campos provistos se validan y el email se normaliza a minusculas. Devuelve `200` con los datos actualizados, `400` si la solicitud es invalida o el rol no existe, `404` si el usuario no existe y `409` si el email ya esta registrado. Requiere autenticacion y rol `Administrador`.
 - `POST /solicitudes`: registra una solicitud y sus expedientes desde el formulario. Ver [Registro de solicitudes](#registro-de-solicitudes).
+- `GET /solicitudes/:id`: devuelve el detalle de una solicitud: datos generales (incluidas `fecha_inicio` y `fecha_fin`), `tipo`, `estado`, `usuario`, `email` de origen, la `asignacion` vigente (asignado y asignador), los `expedientes` vinculados (con juzgado y ubicacion), los `documentos` y el `historial` (del mas reciente al mas antiguo). Un `Administrador` puede ver cualquier solicitud; cualquier otro usuario solo las que tiene asignadas actualmente (una `asignacion` sin `fecha_fin` con su `id_asignado`). Devuelve `200` con el detalle, `400` si el id no es un entero positivo, `403` si el usuario no tiene permiso y `404` si la solicitud no existe. Requiere autenticacion.
 
 ## Autenticacion y control de roles
 
@@ -361,7 +362,7 @@ curl -s -X POST http://localhost:3000/auth/2fa/login -H "Content-Type: applicati
   "observaciones": "Texto libre",
   "expedientes": [
     { "id_expediente": 15, "observaciones": "Expediente ya registrado" },
-    { "iue": "2-12345/2024", "numero": "123", "ficha": "F-9", "nro_archivo": "A-77", "id_juzgado": 3 }
+    { "iue": "2-12345/2024", "ficha": "F-9", "nro_archivo": "A-77", "id_juzgado": 3 }
   ]
 }
 ```
@@ -376,12 +377,12 @@ curl -s -X POST http://localhost:3000/auth/2fa/login -H "Content-Type: applicati
 Cada expediente se indica de una de dos formas:
 
 - **Ya registrado**: `{ "id_expediente", "observaciones"? }`. El expediente debe existir.
-- **Por sus datos**: `id_juzgado` obligatorio (debe existir) y al menos uno de `iue`, `numero`, `ficha` o `nro_archivo` (hasta 50 caracteres cada uno). El `iue` debe tener el formato `sede-numero/anio` y se guarda normalizado (`0002-012345/2024` → `2-12345/2024`). Si ya existe un expediente con ese IUE se reutiliza, siempre que el juzgado coincida y que `numero`, `ficha` y `nro_archivo` no contradigan los valores guardados; si no existe, se crea.
+- **Por sus datos**: `id_juzgado` obligatorio (debe existir) y al menos uno de `iue`, `ficha` o `nro_archivo` (hasta 50 caracteres cada uno). El `iue` debe tener el formato `sede-numero/anio` y se guarda normalizado (`0002-012345/2024` → `2-12345/2024`). Si ya existe un expediente con ese IUE se reutiliza, siempre que el juzgado coincida y que `ficha` y `nro_archivo` no contradigan los valores guardados; si no existe, se crea.
 
 `observaciones` dentro de cada expediente se guarda en `solicitud_expediente`. `id_usuario` no se acepta en el cuerpo: se toma del usuario autenticado. Una solicitud sin `id_usuario` es una creada automaticamente por el sistema; las de este endpoint siempre tienen usuario.
 
-La solicitud y cada expediente quedan en estado `Pendiente` y sin asignaciones. Respuestas:
+La solicitud queda en estado `Pendiente`, sin asignaciones, con `fecha_inicio` en la fecha de creacion y `fecha_fin` en `null` hasta que se finalice. El estado y las fechas pertenecen a la solicitud, no a cada expediente. Respuestas:
 
-- `201`: la solicitud creada, con `id_usuario` del usuario autenticado, `tipo`, `estado`, `pendiente_asignacion: true` y la lista de `expedientes`.
+- `201`: la solicitud creada, con `fecha_inicio`, `fecha_fin`, `id_usuario` del usuario autenticado, `tipo`, `estado`, `pendiente_asignacion: true` y la lista de `expedientes`.
 - `400`: datos invalidos (`errors` con todos los problemas encontrados) o un tipo, juzgado o expediente inexistente (`message`).
 - `409`: un expediente contradice los datos de uno registrado, o el mismo expediente aparece por id y por IUE.

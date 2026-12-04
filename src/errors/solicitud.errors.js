@@ -57,6 +57,13 @@ class EstadoInvalidoError extends Error {
   }
 }
 
+class SolicitudAccessDeniedError extends Error {
+  constructor() {
+    super("No tenés permisos para ver esta solicitud");
+    this.name = "SolicitudAccessDeniedError";
+  }
+}
+
 module.exports = {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
@@ -66,4 +73,5 @@ module.exports = {
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
   EstadoInvalidoError,
+  SolicitudAccessDeniedError,
 };

@@ -35,9 +35,8 @@ model Estado {
   id_estado Int    @id @default(autoincrement())
   nombre    String @unique @db.VarChar(50)
 
-  solicitudes            Solicitud[]
-  solicitudesExpedientes SolicitudExpediente[]
-  historialesExpediente  HistorialExpediente[]
+  solicitudes           Solicitud[]
+  historialesExpediente HistorialExpediente[]
 
   @@map("estado")
 }
@@ -124,7 +123,6 @@ model Ubicacion {
 model Expediente {
   id_expediente Int     @id @default(autoincrement())
   iue           String? @unique @db.VarChar(50)
-  numero        String? @db.VarChar(50)
   ficha         String? @db.VarChar(50)
   nro_archivo   String? @db.VarChar(50)
   id_juzgado    Int
@@ -159,14 +157,17 @@ model EmailRecibido {
 }
 
 model Solicitud {
-  id_solicitud  Int      @id @default(autoincrement())
-  fecha         DateTime @default(now())
-  origen        String   @db.VarChar(50)
-  observaciones String?  @db.Text
+  id_solicitud  Int       @id @default(autoincrement())
+  // Fecha en que se creo la solicitud
+  fecha_inicio  DateTime  @default(now())
+  // Fecha en que se finalizo la solicitud (null mientras siga abierta)
+  fecha_fin     DateTime?
+  origen        String    @db.VarChar(50)
+  observaciones String?   @db.Text
   id_usuario    Int?
   id_tipo       Int
   id_estado     Int
-  id_email      Int?     @unique
+  id_email      Int?      @unique
 
   usuario                Usuario?              @relation(fields: [id_usuario], references: [id_usuario])
   tipo                   TipoSolicitud         @relation(fields: [id_tipo], references: [id_tipo])
@@ -219,19 +220,14 @@ model HistorialSolicitud {
 model SolicitudExpediente {
   id_solicitud  Int
   id_expediente Int
-  id_estado     Int
-  observaciones String?   @db.Text
-  fecha_inicio  DateTime  @default(now())
-  fecha_fin     DateTime?
+  observaciones String? @db.Text
 
   solicitud   Solicitud             @relation(fields: [id_solicitud], references: [id_solicitud])
   expediente  Expediente            @relation(fields: [id_expediente], references: [id_expediente])
-  estado      Estado                @relation(fields: [id_estado], references: [id_estado])
   historiales HistorialExpediente[]
 
   @@id([id_solicitud, id_expediente])
   @@index([id_expediente])
-  @@index([id_estado])
   @@map("solicitud_expediente")
 }
 

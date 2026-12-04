@@ -1,4 +1,3 @@
-
 const solicitudRepository = require("../repositories/solicitud.repository");
 const { toSolicitudListItem } = require("../dtos/solicitud.dto");
 const { ROLES, ESTADOS } = require("../utils/constants");
@@ -11,6 +10,7 @@ const {
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
   EstadoInvalidoError,
+  SolicitudAccessDeniedError,
 } = require("../errors/solicitud.errors");
 
 // El administrador ve todas las solicitudes. Cualquier otro rol ve unicamente
@@ -36,7 +36,7 @@ async function listSolicitudes(user, page = 1, limit = 10) {
 }
 
 // Campos que, si ambos lados tienen valor, deben coincidir con el expediente registrado
-const CAMPOS_COMPARABLES = ["numero", "ficha", "nro_archivo"];
+const CAMPOS_COMPARABLES = ["ficha", "nro_archivo"];
 
 function findMissing(requested, found) {
   const foundSet = new Set(found);
@@ -138,6 +138,7 @@ async function resolveExpedientes(tx, expedientes) {
 // Registra una solicitud cargada por formulario, con sus expedientes, en una
 // unica transaccion. Recibe los datos ya validados por validateSolicitud.
 // Queda en estado Pendiente y sin asignaciones (pendiente de asignacion).
+// fecha_inicio la asigna la base al crearla; fecha_fin queda vacia hasta que se finalice.
 async function createSolicitud(data, id_usuario) {
   return solicitudRepository.runInTransaction(async (tx) => {
     const tipo = await solicitudRepository.findTipoById(tx, data.id_tipo);
@@ -198,4 +199,34 @@ async function updateEstado({ id_solicitud, id_estado, user }) {
   });
 }
 
-module.exports = { listSolicitudes, createSolicitud, updateEstado };
+// Un Administrador ve cualquier solicitud; el resto solo las que tiene asignadas
+// actualmente (asignacion sin fecha_fin)
+function canViewSolicitud(user, solicitud) {
+  if (user.rol.nombre === ROLES.ADMINISTRADOR) {
+    return true;
+  }
+  return solicitud.asignaciones.some(
+    (asignacion) => asignacion.asignado.id_usuario === user.id_usuario
+  );
+}
+
+async function getSolicitudDetalle({ id_solicitud, user }) {
+  const solicitud = await solicitudRepository.findDetalleById(id_solicitud);
+
+  if (!solicitud) {
+    throw new SolicitudNotFoundError();
+  }
+
+  if (!canViewSolicitud(user, solicitud)) {
+    throw new SolicitudAccessDeniedError();
+  }
+
+  return solicitud;
+}
+
+module.exports = {
+  listSolicitudes,
+  createSolicitud,
+  updateEstado,
+  getSolicitudDetalle,
+};
