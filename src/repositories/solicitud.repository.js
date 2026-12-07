@@ -100,6 +100,39 @@ async function createExpediente(tx, datos) {
   }
 }
 
+async function findSolicitudById(tx, id_solicitud) {
+  return tx.solicitud.findUnique({
+    where: { id_solicitud },
+    select: { id_solicitud: true },
+  });
+}
+
+async function findEstadoById(tx, id_estado) {
+  return tx.estado.findUnique({ where: { id_estado } });
+}
+
+// La asignación vigente es la que no tiene fecha_fin
+async function findAsignadoVigente(tx, id_solicitud) {
+  return tx.asignacion.findFirst({
+    where: { id_solicitud, fecha_fin: null },
+    orderBy: { fecha_asignacion: "desc" },
+    select: { id_asignado: true },
+  });
+}
+
+// El estado y fecha_fin pertenecen a la solicitud (no a cada expediente)
+async function updateEstado(tx, id_solicitud, { id_estado, fecha_fin }) {
+  return tx.solicitud.update({
+    where: { id_solicitud },
+    data: { id_estado, fecha_fin },
+    select: {
+      id_solicitud: true,
+      fecha_fin: true,
+      estado: { select: { id_estado: true, nombre: true } },
+    },
+  });
+}
+
 // Crea la solicitud junto con su vínculo a cada expediente (solicitud_expediente).
 async function createSolicitud(tx, { expedientes, ...solicitud }) {
   return tx.solicitud.create({
@@ -212,4 +245,8 @@ module.exports = {
   findExpedientesByIues,
   createExpediente,
   createSolicitud,
+  findSolicitudById,
+  findEstadoById,
+  findAsignadoVigente,
+  updateEstado,
 };
