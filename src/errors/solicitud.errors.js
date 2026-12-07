@@ -50,6 +50,22 @@ class SolicitudNoAsignadaError extends Error {
   }
 }
 
+// Las solicitudes finalizadas o canceladas no se editan: primero hay que reabrirlas
+class SolicitudCerradaError extends Error {
+  constructor() {
+    super("No se puede modificar una solicitud finalizada o cancelada");
+    this.name = "SolicitudCerradaError";
+  }
+}
+
+// Los cambios pedidos dejarian un expediente con datos invalidos
+class ExpedienteInvalidoError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ExpedienteInvalidoError";
+  }
+}
+
 class EstadoInvalidoError extends Error {
   constructor() {
     super("El estado indicado no existe");
@@ -72,6 +88,8 @@ module.exports = {
   EstadoNotFoundError,
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
+  SolicitudCerradaError,
+  ExpedienteInvalidoError,
   EstadoInvalidoError,
   SolicitudAccessDeniedError,
 };

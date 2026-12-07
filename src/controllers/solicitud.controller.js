@@ -3,6 +3,7 @@ const {
   validateSolicitud,
   validateUpdateEstado,
   validateSolicitudId,
+  validateUpdateSolicitud,
 } = require("../validators/solicitud.validator");
 const {
   toSolicitudResponse,
@@ -16,6 +17,8 @@ const {
   ExpedienteInconsistenteError,
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
+  SolicitudCerradaError,
+  ExpedienteInvalidoError,
   EstadoInvalidoError,
   SolicitudAccessDeniedError,
 } = require("../errors/solicitud.errors");
@@ -170,9 +173,58 @@ async function getSolicitudDetalle(req, res) {
   }
 }
 
+// Edicion de los datos de una solicitud (CU-11). Devuelve el detalle actualizado
+async function updateSolicitud(req, res) {
+  const { errors, data } = validateUpdateSolicitud(req.params.id, req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const solicitud = await solicitudService.updateSolicitud({
+      ...data,
+      user: req.user,
+    });
+    return res.status(200).json(toSolicitudDetalleResponse(solicitud));
+  } catch (error) {
+    if (
+      error instanceof TipoSolicitudNotFoundError ||
+      error instanceof JuzgadoNotFoundError ||
+      error instanceof ExpedienteNotFoundError ||
+      error instanceof ExpedienteInvalidoError
+    ) {
+      return res.status(400).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudNoAsignadaError) {
+      return res.status(403).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+    if (
+      error instanceof SolicitudCerradaError ||
+      error instanceof ExpedienteInconsistenteError
+    ) {
+      return res.status(409).json({ status: "error", message: error.message });
+    }
+
+    // La transaccion se revirtio: la solicitud conserva sus datos originales
+    console.error(
+      "Solicitud update failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron guardar los cambios. Por favor, intente nuevamente",
+    });
+  }
+}
+
 module.exports = {
   createSolicitud,
   listSolicitudes,
   updateEstado,
   getSolicitudDetalle,
+  updateSolicitud,
 };
