@@ -127,6 +127,71 @@ async function createExpediente(tx, datos) {
   }
 }
 
+// Datos para decidir si el usuario puede editar la solicitud: estado actual y
+// asignacion vigente (sin fecha_fin)
+async function findSolicitudParaEdicion(tx, id_solicitud) {
+  return tx.solicitud.findUnique({
+    where: { id_solicitud },
+    select: {
+      id_solicitud: true,
+      estado: { select: { nombre: true } },
+      asignaciones: {
+        where: { fecha_fin: null },
+        select: { id_asignado: true },
+      },
+    },
+  });
+}
+
+// Incluye el juzgado de la ubicacion para no dejar el expediente ubicado en otro juzgado
+async function findExpedientesParaEdicion(tx, ids) {
+  return tx.expediente.findMany({
+    where: { id_expediente: { in: ids } },
+    include: { ubicacion: { select: { id_juzgado: true } } },
+  });
+}
+
+async function updateExpediente(tx, id_expediente, datos) {
+  try {
+    return await tx.expediente.update({ where: { id_expediente }, data: datos });
+  } catch (error) {
+    // Otra operación registró el mismo IUE entre la consulta y la actualización.
+    if (error.code === UNIQUE_CONSTRAINT_VIOLATION) {
+      throw new ExpedienteInconsistenteError(
+        `El IUE ${datos.iue} ya pertenece a otro expediente`
+      );
+    }
+    throw error;
+  }
+}
+
+async function updateSolicitud(tx, id_solicitud, datos) {
+  return tx.solicitud.update({
+    where: { id_solicitud },
+    data: datos,
+    select: { id_solicitud: true },
+  });
+}
+
+// Deja vinculados a la solicitud exactamente los expedientes indicados: desvincula
+// los que no estan, actualiza las observaciones de los que siguen y vincula los nuevos.
+async function replaceExpedientes(tx, id_solicitud, expedientes) {
+  await tx.solicitudExpediente.deleteMany({
+    where: {
+      id_solicitud,
+      id_expediente: { notIn: expedientes.map((item) => item.id_expediente) },
+    },
+  });
+
+  for (const { id_expediente, observaciones } of expedientes) {
+    await tx.solicitudExpediente.upsert({
+      where: { id_solicitud_id_expediente: { id_solicitud, id_expediente } },
+      update: { observaciones },
+      create: { id_solicitud, id_expediente, observaciones },
+    });
+  }
+}
+
 async function findSolicitudById(tx, id_solicitud) {
   return tx.solicitud.findUnique({
     where: { id_solicitud },
@@ -273,6 +338,11 @@ module.exports = {
   findExpedientesByIues,
   createExpediente,
   createSolicitud,
+  findSolicitudParaEdicion,
+  findExpedientesParaEdicion,
+  updateExpediente,
+  updateSolicitud,
+  replaceExpedientes,
   findSolicitudById,
   findEstadoById,
   findAsignadoVigente,
