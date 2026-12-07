@@ -5,12 +5,14 @@ const {
   validateUpdateUser,
   validateResetPassword,
   validateChangePassword,
+  validateUserMetrics,
 } = require("../validators/user.validator");
 const {
   EmailAlreadyInUseError,
   RoleNotFoundError,
   UserNotFoundError,
   InvalidCurrentPasswordError,
+  MetricsAccessDeniedError,
 } = require("../errors/user.errors");
 const { toResetPasswordResponse } = require("../dtos/user.dto");
 
@@ -189,7 +191,49 @@ async function resetTwoFactor(req, res) {
   }
 }
 
+// Metricas de un usuario: cantidad de solicitudes asignadas por estado,
+// opcionalmente desde una fecha (?fecha=dd-mm-yyyy)
+async function getUserMetrics(req, res) {
+  const { errors, data } = validateUserMetrics(req.params.id, req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const metricas = await userService.getUserMetrics({
+      id_usuario: data.id_usuario,
+      desde: data.desde,
+      user: req.user,
+    });
+
+    return res.status(200).set("Cache-Control", "no-store").json({
+      status: "success",
+      id_usuario: data.id_usuario,
+      fecha_desde: data.fecha,
+      ...metricas,
+    });
+  } catch (error) {
+    if (error instanceof MetricsAccessDeniedError) {
+      return res.status(403).json({ status: "error", message: error.message });
+    }
+    if (error instanceof UserNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+
+    console.error(
+      "User metrics failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron obtener las métricas del usuario",
+    });
+  }
+}
+
 module.exports = {
+  getUserMetrics,
   createUser,
   listUsers,
   updateUser,

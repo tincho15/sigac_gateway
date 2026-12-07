@@ -169,4 +169,70 @@ function validateResetPassword(body) {
   return { errors, data: { email: normalizedEmail } };
 }
 
-module.exports = { validateCreateUser, validateResetPassword, validateChangePassword, validateUpdateUser };
+// Fecha con formato dd-mm-yyyy (dia-mes-año)
+const FECHA_PATTERN = /^(\d{2})-(\d{2})-(\d{4})$/;
+// Los dias se interpretan en hora de Uruguay (UTC-3, sin horario de verano)
+const OFFSET_URUGUAY = "-03:00";
+const METRICS_QUERY_FIELDS = new Set(["fecha"]);
+
+// Devuelve el instante en que empieza el dia indicado (dd-mm-yyyy) en hora de
+// Uruguay, null si no se envio, o undefined (y agrega un error) si es invalido
+function readFechaDesde(value, errors) {
+  if (value === undefined) {
+    return null;
+  }
+
+  const match = typeof value === "string" ? FECHA_PATTERN.exec(value) : null;
+  if (match) {
+    const [, dia, mes, anio] = match;
+    const iso = `${anio}-${mes}-${dia}`;
+    // Descarta fechas con formato correcto pero inexistentes (p. ej. 30-02-2026)
+    const utc = new Date(`${iso}T00:00:00Z`);
+    if (!Number.isNaN(utc.getTime()) && utc.toISOString().slice(0, 10) === iso) {
+      return new Date(`${iso}T00:00:00${OFFSET_URUGUAY}`);
+    }
+  }
+
+  errors.push("fecha debe ser una fecha valida con formato dd-mm-yyyy");
+  return undefined;
+}
+
+// Metricas de un usuario: id en la ruta y fecha opcional (?fecha=dd-mm-yyyy)
+function validateUserMetrics(id, query) {
+  const errors = [];
+  const id_usuario = Number(id);
+
+  if (
+    !/^[1-9]\d*$/.test(id) ||
+    !Number.isSafeInteger(id_usuario) ||
+    id_usuario > INT4_MAX
+  ) {
+    errors.push("id debe ser un entero positivo");
+  }
+
+  // Un parametro mal escrito (p. ej. fecha_desde) no se ignora: devolveria
+  // metricas sin filtrar como si estuvieran filtradas
+  const params = query ?? {};
+  const unknownParams = Object.keys(params).filter(
+    (key) => !METRICS_QUERY_FIELDS.has(key)
+  );
+  if (unknownParams.length > 0) {
+    errors.push(`Parametros no permitidos: ${unknownParams.join(", ")}`);
+  }
+
+  const { fecha } = params;
+  const desde = readFechaDesde(fecha, errors);
+
+  return {
+    errors,
+    data: { id_usuario, fecha: fecha ?? null, desde: desde ?? null },
+  };
+}
+
+module.exports = {
+  validateCreateUser,
+  validateResetPassword,
+  validateChangePassword,
+  validateUpdateUser,
+  validateUserMetrics,
+};

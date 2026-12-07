@@ -26,4 +26,17 @@ class InvalidCurrentPasswordError extends Error {
   }
 }
 
-module.exports = { EmailAlreadyInUseError, RoleNotFoundError, UserNotFoundError, InvalidCurrentPasswordError };
+class MetricsAccessDeniedError extends Error {
+  constructor() {
+    super("Solo podés consultar tus propias métricas");
+    this.name = "MetricsAccessDeniedError";
+  }
+}
+
+module.exports = {
+  EmailAlreadyInUseError,
+  RoleNotFoundError,
+  UserNotFoundError,
+  InvalidCurrentPasswordError,
+  MetricsAccessDeniedError,
+};

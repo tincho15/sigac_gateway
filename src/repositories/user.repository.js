@@ -109,7 +109,46 @@ async function updateUser(id_usuario, updates) {
   }
 }
 
+async function existsById(id_usuario) {
+  const user = await prisma.usuario.findUnique({
+    where: { id_usuario },
+    select: { id_usuario: true },
+  });
+
+  return user !== null;
+}
+
+// Cantidad de solicitudes asignadas actualmente al usuario (asignacion vigente,
+// sin fecha_fin), agrupadas por estado. Con desde, solo cuenta las creadas
+// (fecha_inicio) a partir de ese instante, igual que las metricas generales de
+// solicitudes. Devuelve tambien el catalogo de estados para poder informar los
+// que no tienen solicitudes.
+async function countSolicitudesAsignadasByEstado(id_usuario, desde) {
+  const where = {
+    asignaciones: { some: { id_asignado: id_usuario, fecha_fin: null } },
+  };
+  if (desde) {
+    where.fecha_inicio = { gte: desde };
+  }
+
+  const [estados, conteos] = await Promise.all([
+    prisma.estado.findMany({
+      select: { id_estado: true, nombre: true },
+      orderBy: { id_estado: "asc" },
+    }),
+    prisma.solicitud.groupBy({
+      by: ["id_estado"],
+      where,
+      _count: { _all: true },
+    }),
+  ]);
+
+  return { estados, conteos };
+}
+
 module.exports = {
+  existsById,
+  countSolicitudesAsignadasByEstado,
   createUser,
   updatePasswordByEmail,
   findPasswordById,
