@@ -23,6 +23,14 @@ router.post(
   solicitudController.createSolicitud
 );
 
+// Cambiar el estado de una solicitud: administrador (cualquiera) o funcionario (asignadas)
+router.patch(
+  "/:id/estado",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  solicitudController.updateEstado
+);
+
 // Asignar o reasignar una solicitud a un funcionario
 router.post(
   "/:id/asignaciones",

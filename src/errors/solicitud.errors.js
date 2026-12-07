@@ -66,6 +66,13 @@ class ExpedienteInvalidoError extends Error {
   }
 }
 
+class EstadoInvalidoError extends Error {
+  constructor() {
+    super("El estado indicado no existe");
+    this.name = "EstadoInvalidoError";
+  }
+}
+
 class SolicitudAccessDeniedError extends Error {
   constructor() {
     super("No tenés permisos para ver esta solicitud");
@@ -83,5 +90,6 @@ module.exports = {
   SolicitudNoAsignadaError,
   SolicitudCerradaError,
   ExpedienteInvalidoError,
+  EstadoInvalidoError,
   SolicitudAccessDeniedError,
 };
