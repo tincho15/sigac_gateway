@@ -3,9 +3,7 @@ const passwordService = require("./password.service");
 const {
   InvalidCurrentPasswordError,
   UserNotFoundError,
-  MetricsAccessDeniedError,
 } = require("../errors/user.errors");
-const { ROLES } = require("../utils/constants");
 
 async function createUser({ email, nombre, id_rol }) {
   const { password, hash } = await passwordService.createPassword();
@@ -89,13 +87,9 @@ async function updateUser({ id_usuario, updates }) {
 }
 
 // Metricas de un usuario: cantidad de solicitudes que tiene asignadas por estado.
-// El administrador puede consultar las de cualquier usuario; el resto, solo las propias.
+// Solo el administrador puede consultarlas (lo restringe la ruta).
 // Incluye todos los estados del catalogo, tambien los que no tienen solicitudes (cantidad 0).
-async function getUserMetrics({ id_usuario, desde, user }) {
-  if (user.rol.nombre !== ROLES.ADMINISTRADOR && user.id_usuario !== id_usuario) {
-    throw new MetricsAccessDeniedError();
-  }
-
+async function getUserMetrics({ id_usuario, desde }) {
   if (!(await userRepository.existsById(id_usuario))) {
     throw new UserNotFoundError();
   }

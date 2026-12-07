@@ -12,7 +12,6 @@ const {
   RoleNotFoundError,
   UserNotFoundError,
   InvalidCurrentPasswordError,
-  MetricsAccessDeniedError,
 } = require("../errors/user.errors");
 const { toResetPasswordResponse } = require("../dtos/user.dto");
 
@@ -204,7 +203,6 @@ async function getUserMetrics(req, res) {
     const metricas = await userService.getUserMetrics({
       id_usuario: data.id_usuario,
       desde: data.desde,
-      user: req.user,
     });
 
     return res.status(200).set("Cache-Control", "no-store").json({
@@ -214,9 +212,6 @@ async function getUserMetrics(req, res) {
       ...metricas,
     });
   } catch (error) {
-    if (error instanceof MetricsAccessDeniedError) {
-      return res.status(403).json({ status: "error", message: error.message });
-    }
     if (error instanceof UserNotFoundError) {
       return res.status(404).json({ status: "error", message: error.message });
     }
