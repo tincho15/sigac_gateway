@@ -3,6 +3,7 @@ const {
   validateSolicitud,
   validateUpdateEstado,
   validateSolicitudId,
+  validateMetricasQuery,
 } = require("../validators/solicitud.validator");
 const {
   toSolicitudResponse,
@@ -97,6 +98,39 @@ async function listSolicitudes(req, res) {
   }
 }
 
+// Metricas de progreso: cantidad de solicitudes por estado, filtrable por rango
+// de fechas de creacion (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD)
+async function getMetricasPorEstado(req, res) {
+  const { errors, data } = validateMetricasQuery(req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const metricas = await solicitudService.getMetricasPorEstado({
+      desde: data.desde,
+      hastaExclusivo: data.hastaExclusivo,
+    });
+
+    return res.status(200).set("Cache-Control", "no-store").json({
+      status: "success",
+      fecha_desde: data.fecha_desde,
+      fecha_hasta: data.fecha_hasta,
+      ...metricas,
+    });
+  } catch (error) {
+    console.error(
+      "Solicitud metrics failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron obtener las métricas de solicitudes",
+    });
+  }
+}
+
 // Cambia el estado de una solicitud (y el de sus expedientes)
 async function updateEstado(req, res) {
   const { errors, data } = validateUpdateEstado(req.params.id, req.body);
@@ -173,6 +207,7 @@ async function getSolicitudDetalle(req, res) {
 module.exports = {
   createSolicitud,
   listSolicitudes,
+  getMetricasPorEstado,
   updateEstado,
   getSolicitudDetalle,
 };
