@@ -190,8 +190,8 @@ async function resetTwoFactor(req, res) {
   }
 }
 
-// Metricas de un usuario: cantidad de solicitudes asignadas por estado,
-// opcionalmente desde una fecha (?fecha=dd-mm-yyyy)
+// Metricas de un usuario: cantidad de solicitudes asignadas por estado, filtrable
+// por rango de fechas de creacion (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD)
 async function getUserMetrics(req, res) {
   const { errors, data } = validateUserMetrics(req.params.id, req.query);
 
@@ -203,12 +203,14 @@ async function getUserMetrics(req, res) {
     const metricas = await userService.getUserMetrics({
       id_usuario: data.id_usuario,
       desde: data.desde,
+      hastaExclusivo: data.hastaExclusivo,
     });
 
     return res.status(200).set("Cache-Control", "no-store").json({
       status: "success",
       id_usuario: data.id_usuario,
-      fecha_desde: data.fecha,
+      fecha_desde: data.fecha_desde,
+      fecha_hasta: data.fecha_hasta,
       ...metricas,
     });
   } catch (error) {

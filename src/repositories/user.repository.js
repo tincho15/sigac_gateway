@@ -119,17 +119,23 @@ async function existsById(id_usuario) {
 }
 
 // Cantidad de solicitudes asignadas actualmente al usuario (asignacion vigente,
-// sin fecha_fin), agrupadas por estado. Con desde, solo cuenta las creadas
-// (fecha_inicio) a partir de ese instante, igual que las metricas generales de
-// solicitudes. Devuelve tambien el catalogo de estados para poder informar los
-// que no tienen solicitudes.
-async function countSolicitudesAsignadasByEstado(id_usuario, desde) {
+// sin fecha_fin), agrupadas por estado, segun su fecha de creacion (fecha_inicio)
+// dentro de [desde, hastaExclusivo), igual que las metricas generales de
+// solicitudes. Un extremo null deja el rango abierto de ese lado.
+// Devuelve tambien el catalogo de estados para poder informar los que no tienen solicitudes.
+async function countSolicitudesAsignadasByEstado(id_usuario, { desde, hastaExclusivo }) {
+  const fecha_inicio = {};
+  if (desde) {
+    fecha_inicio.gte = desde;
+  }
+  if (hastaExclusivo) {
+    fecha_inicio.lt = hastaExclusivo;
+  }
+
   const where = {
     asignaciones: { some: { id_asignado: id_usuario, fecha_fin: null } },
+    fecha_inicio,
   };
-  if (desde) {
-    where.fecha_inicio = { gte: desde };
-  }
 
   const [estados, conteos] = await Promise.all([
     prisma.estado.findMany({

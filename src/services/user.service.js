@@ -89,13 +89,16 @@ async function updateUser({ id_usuario, updates }) {
 // Metricas de un usuario: cantidad de solicitudes que tiene asignadas por estado.
 // Solo el administrador puede consultarlas (lo restringe la ruta).
 // Incluye todos los estados del catalogo, tambien los que no tienen solicitudes (cantidad 0).
-async function getUserMetrics({ id_usuario, desde }) {
+async function getUserMetrics({ id_usuario, desde, hastaExclusivo }) {
   if (!(await userRepository.existsById(id_usuario))) {
     throw new UserNotFoundError();
   }
 
   const { estados, conteos } =
-    await userRepository.countSolicitudesAsignadasByEstado(id_usuario, desde);
+    await userRepository.countSolicitudesAsignadasByEstado(id_usuario, {
+      desde,
+      hastaExclusivo,
+    });
 
   const cantidadPorEstado = new Map(
     conteos.map((conteo) => [conteo.id_estado, conteo._count._all])

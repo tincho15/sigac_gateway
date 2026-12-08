@@ -169,35 +169,45 @@ function validateResetPassword(body) {
   return { errors, data: { email: normalizedEmail } };
 }
 
-// Fecha con formato dd-mm-yyyy (dia-mes-año)
-const FECHA_PATTERN = /^(\d{2})-(\d{2})-(\d{4})$/;
+// Mismos parametros y formato que las metricas generales (GET /solicitudes/metricas)
+const FECHA_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // Los dias se interpretan en hora de Uruguay (UTC-3, sin horario de verano)
 const OFFSET_URUGUAY = "-03:00";
-const METRICS_QUERY_FIELDS = new Set(["fecha"]);
+const MS_POR_DIA = 24 * 60 * 60 * 1000;
+const METRICS_QUERY_FIELDS = new Set(["fecha_desde", "fecha_hasta"]);
 
-// Devuelve el instante en que empieza el dia indicado (dd-mm-yyyy) en hora de
+// Devuelve el instante en que empieza el dia indicado (YYYY-MM-DD) en hora de
 // Uruguay, null si no se envio, o undefined (y agrega un error) si es invalido
-function readFechaDesde(value, errors) {
+function readFechaDia(value, field, errors) {
   if (value === undefined) {
     return null;
   }
 
-  const match = typeof value === "string" ? FECHA_PATTERN.exec(value) : null;
-  if (match) {
-    const [, dia, mes, anio] = match;
-    const iso = `${anio}-${mes}-${dia}`;
-    // Descarta fechas con formato correcto pero inexistentes (p. ej. 30-02-2026)
-    const utc = new Date(`${iso}T00:00:00Z`);
-    if (!Number.isNaN(utc.getTime()) && utc.toISOString().slice(0, 10) === iso) {
-      return new Date(`${iso}T00:00:00${OFFSET_URUGUAY}`);
-    }
+  // Descarta fechas con formato correcto pero inexistentes (p. ej. 2026-02-30)
+  const esFechaReal =
+    typeof value === "string" &&
+    FECHA_PATTERN.test(value) &&
+    !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) &&
+    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  if (!esFechaReal) {
+    errors.push(`${field} debe ser una fecha valida con formato YYYY-MM-DD`);
+    return undefined;
   }
 
-  errors.push("fecha debe ser una fecha valida con formato dd-mm-yyyy");
-  return undefined;
+  return new Date(`${value}T00:00:00${OFFSET_URUGUAY}`);
 }
 
-// Metricas de un usuario: id en la ruta y fecha opcional (?fecha=dd-mm-yyyy)
+/**
+ * Metricas de un usuario: id en la ruta y rango de fechas opcional en la query
+ * (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD). Ambos extremos son
+ * opcionales e inclusivos.
+ *
+ * @returns {{ errors: string[], data: {
+ *   id_usuario: number, fecha_desde: string|null, fecha_hasta: string|null,
+ *   desde: Date|null, hastaExclusivo: Date|null
+ * } }} desde y hastaExclusivo delimitan el rango como instantes: [desde, hastaExclusivo)
+ */
 function validateUserMetrics(id, query) {
   const errors = [];
   const id_usuario = Number(id);
@@ -210,8 +220,8 @@ function validateUserMetrics(id, query) {
     errors.push("id debe ser un entero positivo");
   }
 
-  // Un parametro mal escrito (p. ej. fecha_desde) no se ignora: devolveria
-  // metricas sin filtrar como si estuvieran filtradas
+  // Un parametro mal escrito no se ignora: devolveria metricas sin filtrar
+  // como si estuvieran filtradas
   const params = query ?? {};
   const unknownParams = Object.keys(params).filter(
     (key) => !METRICS_QUERY_FIELDS.has(key)
@@ -220,12 +230,24 @@ function validateUserMetrics(id, query) {
     errors.push(`Parametros no permitidos: ${unknownParams.join(", ")}`);
   }
 
-  const { fecha } = params;
-  const desde = readFechaDesde(fecha, errors);
+  const { fecha_desde, fecha_hasta } = params;
+  const desde = readFechaDia(fecha_desde, "fecha_desde", errors);
+  const hasta = readFechaDia(fecha_hasta, "fecha_hasta", errors);
+
+  if (desde && hasta && desde > hasta) {
+    errors.push("fecha_desde no puede ser posterior a fecha_hasta");
+  }
 
   return {
     errors,
-    data: { id_usuario, fecha: fecha ?? null, desde: desde ?? null },
+    data: {
+      id_usuario,
+      fecha_desde: fecha_desde ?? null,
+      fecha_hasta: fecha_hasta ?? null,
+      desde: desde ?? null,
+      // fecha_hasta es inclusiva: el rango termina al empezar el dia siguiente
+      hastaExclusivo: hasta ? new Date(hasta.getTime() + MS_POR_DIA) : null,
+    },
   };
 }
 
