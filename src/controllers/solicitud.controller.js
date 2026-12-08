@@ -4,6 +4,7 @@ const {
   validateUpdateEstado,
   validateSolicitudId,
   validateUpdateSolicitud,
+  validateListSolicitudes,
 } = require("../validators/solicitud.validator");
 const {
   toSolicitudResponse,
@@ -59,28 +60,20 @@ async function createSolicitud(req, res) {
   }
 }
 
+// Listado de solicitudes, con paginacion y filtros opcionales (CU-14 y CU-17)
 async function listSolicitudes(req, res) {
+  const { errors, data } = validateListSolicitudes(req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
   try {
-    const page = Number(req.query.page ?? 1);
-    const limit = Number(req.query.limit ?? 10);
-
-    if (
-      !Number.isInteger(page) ||
-      !Number.isInteger(limit) ||
-      page < 1 ||
-      limit < 1 ||
-      limit > 100
-    ) {
-      return res.status(400).json({
-        status: "error",
-        message: "Los parámetros page y limit deben ser enteros positivos. El límite máximo es 100.",
-      });
-    }
-
     const resultado = await solicitudService.listSolicitudes(
       req.user,
-      page,
-      limit
+      data.page,
+      data.limit,
+      data.filtros
     );
 
     return res.status(200).set("Cache-Control", "no-store").json({
