@@ -484,9 +484,8 @@ function readEstados(value, errors) {
  * - fecha_desde / fecha_hasta: rango de fecha_inicio (YYYY-MM-DD, inclusivo,
  *   en hora de Uruguay)
  * - id_juzgado, iue, nro_archivo: la solicitud debe contener un expediente que
- *   cumpla todos los enviados (p. ej. id_juzgado + nro_archivo identifican un
- *   expediente). nro_archivo requiere id_juzgado, porque el numero de archivo
- *   solo identifica al expediente dentro de su juzgado.
+ *   cumpla todos los enviados. El numero de archivo se repite entre juzgados:
+ *   solo, busca en todos; con id_juzgado, identifica un expediente.
  *
  * Un parametro desconocido devuelve error: un nombre mal escrito no debe
  * devolver el listado sin filtrar como si estuviera filtrado.
@@ -538,9 +537,6 @@ function validateListSolicitudes(query) {
     if (typeof params[campo] === "string" && params[campo].trim() === "") {
       errors.push(`${campo} no puede estar vacio`);
     }
-  }
-  if (params.nro_archivo !== undefined && params.id_juzgado === undefined) {
-    errors.push("nro_archivo requiere id_juzgado");
   }
 
   return { errors, data: { page, limit, filtros } };
