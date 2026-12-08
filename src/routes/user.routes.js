@@ -25,6 +25,15 @@ router.get(
     userController.listUsers
 );
 
+//Metricas: cantidad de solicitudes asignadas al usuario por estado (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD opcionales)
+//Solo el administrador puede consultarlas
+router.get(
+    "/:id/metricas",
+    authenticate,
+    authorizeRoles(ROLES.ADMINISTRADOR),
+    userController.getUserMetrics
+);
+
 //Update de usuario
 router.patch(
     "/:id",

@@ -5,6 +5,7 @@ const {
   validateUpdateUser,
   validateResetPassword,
   validateChangePassword,
+  validateUserMetrics,
 } = require("../validators/user.validator");
 const {
   EmailAlreadyInUseError,
@@ -189,7 +190,47 @@ async function resetTwoFactor(req, res) {
   }
 }
 
+// Metricas de un usuario: cantidad de solicitudes asignadas por estado, filtrable
+// por rango de fechas de creacion (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD)
+async function getUserMetrics(req, res) {
+  const { errors, data } = validateUserMetrics(req.params.id, req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const metricas = await userService.getUserMetrics({
+      id_usuario: data.id_usuario,
+      desde: data.desde,
+      hastaExclusivo: data.hastaExclusivo,
+    });
+
+    return res.status(200).set("Cache-Control", "no-store").json({
+      status: "success",
+      id_usuario: data.id_usuario,
+      fecha_desde: data.fecha_desde,
+      fecha_hasta: data.fecha_hasta,
+      ...metricas,
+    });
+  } catch (error) {
+    if (error instanceof UserNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+
+    console.error(
+      "User metrics failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron obtener las métricas del usuario",
+    });
+  }
+}
+
 module.exports = {
+  getUserMetrics,
   createUser,
   listUsers,
   updateUser,
