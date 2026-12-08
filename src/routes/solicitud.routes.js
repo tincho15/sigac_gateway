@@ -39,6 +39,15 @@ router.post(
   asignacionController.createAsignacion
 );
 
+// Generar los testigos (uno por expediente) de una solicitud En Proceso:
+// administrador (cualquiera) o funcionario (solo las asignadas, lo restringe el service)
+router.get(
+  "/:id/testigos",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  solicitudController.generarTestigos
+);
+
 // Detalle de una solicitud
 // Pueden acceder los dos roles; el service restringe a los no administradores
 // a las solicitudes que tienen asignadas

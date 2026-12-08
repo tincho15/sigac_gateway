@@ -80,7 +80,16 @@ class SolicitudAccessDeniedError extends Error {
   }
 }
 
+// Los testigos solo se generan mientras la solicitud esta En Proceso
+class SolicitudNoEnProcesoError extends Error {
+  constructor() {
+    super("Solo se pueden generar testigos de una solicitud En Proceso");
+    this.name = "SolicitudNoEnProcesoError";
+  }
+}
+
 module.exports = {
+  SolicitudNoEnProcesoError,
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,

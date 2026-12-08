@@ -219,6 +219,14 @@ const USUARIO_RESUMEN = {
   select: { id_usuario: true, nombre: true, email: true },
 };
 
+const UBICACION_SELECT = {
+  id_ubicacion: true,
+  localizacion: true,
+  anio: true,
+  materia: true,
+  observaciones: true,
+};
+
 async function findDetalleById(id_solicitud) {
   return prisma.solicitud.findUnique({
     where: { id_solicitud },
@@ -263,14 +271,7 @@ async function findDetalleById(id_solicitud) {
               juzgado: {
                 select: { id_juzgado: true, numero: true, nombre: true },
               },
-              ubicacion: {
-                select: {
-                  id_ubicacion: true,
-                  piso: true,
-                  nro_estanteria: true,
-                  anio: true,
-                },
-              },
+              ubicacion: { select: UBICACION_SELECT },
             },
           },
         },
@@ -299,9 +300,62 @@ async function findDetalleById(id_solicitud) {
   });
 }
 
+// Datos para armar los testigos: los de la solicitud, sus expedientes (con juzgado)
+// y la asignacion vigente, que define quien puede generarlos
+async function findParaTestigos(id_solicitud) {
+  return prisma.solicitud.findUnique({
+    where: { id_solicitud },
+    select: {
+      id_solicitud: true,
+      fecha_inicio: true,
+      origen: true,
+      tipo: { select: { id_tipo: true, nombre: true } },
+      estado: { select: { nombre: true } },
+      asignaciones: {
+        where: { fecha_fin: null },
+        select: { id_asignado: true },
+      },
+      solicitudesExpedientes: {
+        orderBy: { id_expediente: "asc" },
+        select: {
+          expediente: {
+            select: {
+              id_expediente: true,
+              iue: true,
+              ficha: true,
+              nro_archivo: true,
+              juzgado: {
+                select: { id_juzgado: true, numero: true, nombre: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+// Ubicaciones de cada par { id_juzgado, anio }: las de ese juzgado para ese año.
+// Devuelve todas juntas, con id_juzgado para poder agruparlas.
+async function findUbicacionesPorJuzgadoYAnio(pares) {
+  if (pares.length === 0) {
+    return [];
+  }
+
+  return prisma.ubicacion.findMany({
+    where: {
+      OR: pares.map(({ id_juzgado, anio }) => ({ id_juzgado, anio })),
+    },
+    select: { ...UBICACION_SELECT, id_juzgado: true },
+    orderBy: [{ localizacion: "asc" }, { id_ubicacion: "asc" }],
+  });
+}
+
 module.exports = {
   findAll,
   findDetalleById,
+  findParaTestigos,
+  findUbicacionesPorJuzgadoYAnio,
   runInTransaction,
   findTipoById,
   findEstadoByNombre,

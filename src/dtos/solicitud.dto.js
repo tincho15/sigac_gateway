@@ -94,7 +94,61 @@ function toSolicitudDetalleResponse(solicitud) {
   };
 }
 
+// El prefijo de la localizacion indica el sector del archivo
+const SECTORES = {
+  PB: "Planta Baja",
+  P1: "Piso 1",
+  SS: "SubSuelo",
+  DR: "Deposito Remates",
+};
+const SECTOR_PATTERN = /^(PB|P1|SS|DR)(?=[.-]|$)/;
+
+// materia y observaciones dicen que hay en la ubicacion. sector es null cuando la
+// localizacion no empieza con un sector conocido (p. ej. "NO VINO") o falta.
+function toUbicacionTestigo(ubicacion) {
+  const prefijo = SECTOR_PATTERN.exec(ubicacion.localizacion ?? "")?.[1];
+
+  return {
+    id_ubicacion: ubicacion.id_ubicacion,
+    localizacion: ubicacion.localizacion,
+    sector: prefijo ? SECTORES[prefijo] : null,
+    anio: ubicacion.anio,
+    materia: ubicacion.materia,
+    observaciones: ubicacion.observaciones,
+  };
+}
+
+// Un testigo por expediente, con todas las ubicaciones de su juzgado para su año de
+// archivo. ubicaciones queda vacio si no hay ninguna: el usuario la completa en el frontend.
+function toTestigosResponse({ solicitud, expedientes, generado_por, fecha_generacion }) {
+  const datosSolicitud = {
+    id_solicitud: solicitud.id_solicitud,
+    tipo: solicitud.tipo,
+    origen: solicitud.origen,
+    fecha_inicio: solicitud.fecha_inicio,
+  };
+
+  return {
+    status: "success",
+    testigos: expedientes.map((expediente) => ({
+      expediente: {
+        id_expediente: expediente.id_expediente,
+        iue: expediente.iue,
+        ficha: expediente.ficha,
+        nro_archivo: expediente.nro_archivo,
+      },
+      juzgado: expediente.juzgado,
+      anio_archivo: expediente.anio_archivo,
+      ubicaciones: expediente.ubicaciones.map(toUbicacionTestigo),
+      solicitud: datosSolicitud,
+      generado_por,
+      fecha_generacion,
+    })),
+  };
+}
+
 module.exports = {
+  toTestigosResponse,
   toSolicitudResponse,
   toSolicitudListItem,
   toEstadoResponse,

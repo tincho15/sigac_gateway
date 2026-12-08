@@ -106,17 +106,24 @@ model Juzgado {
   @@map("juzgado")
 }
 
+// Donde estan archivados los expedientes de un juzgado para un año de archivo: cada
+// fila es de un solo año. Un mismo juzgado y año puede tener varias ubicaciones: materia y
+// observaciones dicen que hay en cada una. Se precargan desde prisma/data/ubicaciones.json.
 model Ubicacion {
-  id_ubicacion   Int    @id @default(autoincrement())
-  piso           String @db.VarChar(20)
-  nro_estanteria String @db.VarChar(20)
-  anio           String @db.VarChar(10)
-  id_juzgado     Int
+  id_ubicacion  Int     @id @default(autoincrement())
+  // Texto tal como figura en la planilla del archivo, p. ej. "SS.7.83". El prefijo es
+  // el sector: PB (Planta Baja), P1 (Piso 1), SS (SubSuelo) o DR (Deposito Remates).
+  // Puede no ser un lugar ("NO VINO", "INGRESADO") o faltar.
+  localizacion  String? @db.VarChar(50)
+  anio          Int
+  materia       String? @db.VarChar(50)
+  observaciones String? @db.VarChar(255)
+  id_juzgado    Int
 
   juzgado     Juzgado      @relation(fields: [id_juzgado], references: [id_juzgado])
   expedientes Expediente[]
 
-  @@index([id_juzgado])
+  @@index([id_juzgado, anio])
   @@map("ubicacion")
 }
 
