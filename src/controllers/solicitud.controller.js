@@ -3,6 +3,7 @@ const {
   validateSolicitud,
   validateUpdateEstado,
   validateSolicitudId,
+  validateMetricasQuery,
   validateUpdateSolicitud,
 } = require("../validators/solicitud.validator");
 const {
@@ -96,6 +97,39 @@ async function listSolicitudes(req, res) {
     return res.status(500).json({
       status: "error",
       message: "No se pudieron obtener las solicitudes",
+    });
+  }
+}
+
+// Metricas de progreso: cantidad de solicitudes por estado, filtrable por rango
+// de fechas de creacion (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD)
+async function getMetricasPorEstado(req, res) {
+  const { errors, data } = validateMetricasQuery(req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const metricas = await solicitudService.getMetricasPorEstado({
+      desde: data.desde,
+      hastaExclusivo: data.hastaExclusivo,
+    });
+
+    return res.status(200).set("Cache-Control", "no-store").json({
+      status: "success",
+      fecha_desde: data.fecha_desde,
+      fecha_hasta: data.fecha_hasta,
+      ...metricas,
+    });
+  } catch (error) {
+    console.error(
+      "Solicitud metrics failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res.status(500).json({
+      status: "error",
+      message: "No se pudieron obtener las métricas de solicitudes",
     });
   }
 }
@@ -224,6 +258,7 @@ async function updateSolicitud(req, res) {
 module.exports = {
   createSolicitud,
   listSolicitudes,
+  getMetricasPorEstado,
   updateEstado,
   getSolicitudDetalle,
   updateSolicitud,

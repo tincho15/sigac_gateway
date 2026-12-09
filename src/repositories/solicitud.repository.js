@@ -43,6 +43,33 @@ async function findAll({ id_asignado, page, limit } = {}) {
   return { solicitudes, total };
 }
 
+// Cantidad de solicitudes por estado, segun su fecha de creacion (fecha_inicio)
+// dentro de [desde, hastaExclusivo). Un extremo null deja el rango abierto de ese lado.
+// Devuelve tambien el catalogo de estados para poder informar los que no tienen solicitudes.
+async function countByEstado({ desde, hastaExclusivo }) {
+  const fecha_inicio = {};
+  if (desde) {
+    fecha_inicio.gte = desde;
+  }
+  if (hastaExclusivo) {
+    fecha_inicio.lt = hastaExclusivo;
+  }
+
+  const [estados, conteos] = await Promise.all([
+    prisma.estado.findMany({
+      select: { id_estado: true, nombre: true },
+      orderBy: { id_estado: "asc" },
+    }),
+    prisma.solicitud.groupBy({
+      by: ["id_estado"],
+      where: { fecha_inicio },
+      _count: { _all: true },
+    }),
+  ]);
+
+  return { estados, conteos };
+}
+
 const UNIQUE_CONSTRAINT_VIOLATION = "P2002";
 
 // Todas las funciones (salvo runInTransaction) reciben el cliente de la
@@ -301,6 +328,7 @@ async function findDetalleById(id_solicitud) {
 
 module.exports = {
   findAll,
+  countByEstado,
   findDetalleById,
   runInTransaction,
   findTipoById,

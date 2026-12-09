@@ -15,6 +15,15 @@ router.get(
   solicitudController.listSolicitudes
 );
 
+// Metricas de progreso: cantidad de solicitudes por estado, con rango de fechas opcional
+// Debe declararse antes de "/:id" para que "metricas" no se tome como un id
+router.get(
+  "/metricas",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR),
+  solicitudController.getMetricasPorEstado
+);
+
 // Registrar una solicitud con sus expedientes (formulario)
 router.post(
   "/",

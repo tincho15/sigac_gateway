@@ -231,6 +231,29 @@ async function getSolicitudDetalle({ id_solicitud, user }) {
   return solicitud;
 }
 
+// Metricas de progreso: cantidad de solicitudes por estado actual, entre las
+// creadas (fecha_inicio) dentro del rango. Incluye todos los estados del
+// catalogo, tambien los que no tienen solicitudes (cantidad 0).
+async function getMetricasPorEstado({ desde, hastaExclusivo }) {
+  const { estados, conteos } = await solicitudRepository.countByEstado({
+    desde,
+    hastaExclusivo,
+  });
+
+  const cantidadPorEstado = new Map(
+    conteos.map((conteo) => [conteo.id_estado, conteo._count._all])
+  );
+
+  const porEstado = estados.map((estado) => ({
+    id_estado: estado.id_estado,
+    nombre: estado.nombre,
+    cantidad: cantidadPorEstado.get(estado.id_estado) ?? 0,
+  }));
+
+  return {
+    total: porEstado.reduce((suma, estado) => suma + estado.cantidad, 0),
+    estados: porEstado,
+  };
 // Corrige los datos de los expedientes ya registrados que lo pidan en la edicion.
 // Despues de aplicar los cambios, cada expediente debe conservar al menos un
 // identificador, su IUE no puede ser de otro expediente y, si tiene ubicacion,
@@ -349,6 +372,7 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
 
 module.exports = {
   listSolicitudes,
+  getMetricasPorEstado,
   createSolicitud,
   updateEstado,
   getSolicitudDetalle,
