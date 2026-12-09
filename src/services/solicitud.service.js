@@ -13,6 +13,7 @@ const {
   ExpedienteInvalidoError,
   EstadoInvalidoError,
   SolicitudAccessDeniedError,
+  SolicitudNoEnProcesoError,
 } = require("../errors/solicitud.errors");
 
 // El administrador ve todas las solicitudes. Cualquier otro rol ve unicamente
@@ -370,7 +371,78 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
   return solicitudRepository.findDetalleById(id_solicitud);
 }
 
+// nro_archivo se compone de un numero ordinal y el año de archivo, p. ej. "1/2016"
+const NRO_ARCHIVO_PATTERN = /^\s*\d+\s*\/\s*(\d{4})\s*$/;
+
+// Año de archivo del expediente, o null si no tiene nro_archivo o no tiene ese formato
+function anioDeArchivo(nro_archivo) {
+  const match = NRO_ARCHIVO_PATTERN.exec(nro_archivo ?? "");
+  return match ? Number(match[1]) : null;
+}
+
+// Arma un testigo por cada expediente de la solicitud: el placeholder que ocupa su
+// lugar en el archivo mientras esta desarchivado. No se guarda nada: el frontend
+// puede corregir los datos antes de imprimirlos. El administrador puede generarlos
+// para cualquier solicitud; el resto de los usuarios, solo para las que tienen
+// asignadas. La solicitud debe estar En Proceso.
+// Cada expediente lleva todas las ubicaciones de su juzgado para su año de archivo
+// (ninguna si no se conoce el año o el juzgado no tiene ubicaciones para ese año).
+// Devuelve { solicitud, expedientes, generado_por, fecha_generacion }.
+async function generarTestigos({ id_solicitud, user }) {
+  const solicitud = await solicitudRepository.findParaTestigos(id_solicitud);
+  if (!solicitud) {
+    throw new SolicitudNotFoundError();
+  }
+
+  if (
+    user.rol.nombre !== ROLES.ADMINISTRADOR &&
+    !solicitud.asignaciones.some((asignacion) => asignacion.id_asignado === user.id_usuario)
+  ) {
+    throw new SolicitudAccessDeniedError();
+  }
+
+  if (solicitud.estado.nombre !== ESTADOS.EN_PROCESO) {
+    throw new SolicitudNoEnProcesoError();
+  }
+
+  const expedientes = solicitud.solicitudesExpedientes.map(({ expediente }) => ({
+    ...expediente,
+    anio_archivo: anioDeArchivo(expediente.nro_archivo),
+  }));
+
+  const clave = (id_juzgado, anio) => `${id_juzgado}/${anio}`;
+  const pares = new Map();
+  for (const { juzgado, anio_archivo } of expedientes) {
+    if (anio_archivo !== null) {
+      pares.set(clave(juzgado.id_juzgado, anio_archivo), {
+        id_juzgado: juzgado.id_juzgado,
+        anio: anio_archivo,
+      });
+    }
+  }
+
+  const ubicaciones = await solicitudRepository.findUbicacionesPorJuzgadoYAnio([...pares.values()]);
+
+  return {
+    solicitud,
+    expedientes: expedientes.map((expediente) => ({
+      ...expediente,
+      ubicaciones:
+        expediente.anio_archivo === null
+          ? []
+          : ubicaciones.filter(
+              (ubicacion) =>
+                ubicacion.id_juzgado === expediente.juzgado.id_juzgado &&
+                ubicacion.anio === expediente.anio_archivo
+            ),
+    })),
+    generado_por: { id_usuario: user.id_usuario, nombre: user.nombre },
+    fecha_generacion: new Date(),
+  };
+}
+
 module.exports = {
+  generarTestigos,
   listSolicitudes,
   getMetricasPorEstado,
   createSolicitud,

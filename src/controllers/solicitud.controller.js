@@ -10,6 +10,7 @@ const {
   toSolicitudResponse,
   toEstadoResponse,
   toSolicitudDetalleResponse,
+  toTestigosResponse,
 } = require("../dtos/solicitud.dto");
 const {
   TipoSolicitudNotFoundError,
@@ -22,6 +23,7 @@ const {
   ExpedienteInvalidoError,
   EstadoInvalidoError,
   SolicitudAccessDeniedError,
+  SolicitudNoEnProcesoError,
 } = require("../errors/solicitud.errors");
 
 // Alta desde el formulario: la registra el usuario autenticado
@@ -255,7 +257,46 @@ async function updateSolicitud(req, res) {
   }
 }
 
+// Genera un testigo por cada expediente de la solicitud. No guarda nada
+async function generarTestigos(req, res) {
+  const { errors, data } = validateSolicitudId(req.params.id);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const resultado = await solicitudService.generarTestigos({
+      id_solicitud: data.id_solicitud,
+      user: req.user,
+    });
+    return res
+      .status(200)
+      .set("Cache-Control", "no-store")
+      .json(toTestigosResponse(resultado));
+  } catch (error) {
+    if (error instanceof SolicitudNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudAccessDeniedError) {
+      return res.status(403).json({ status: "error", message: error.message });
+    }
+    if (error instanceof SolicitudNoEnProcesoError) {
+      return res.status(409).json({ status: "error", message: error.message });
+    }
+
+    console.error(
+      "Testigos generation failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudieron generar los testigos" });
+  }
+}
+
 module.exports = {
+  generarTestigos,
   createSolicitud,
   listSolicitudes,
   getMetricasPorEstado,
