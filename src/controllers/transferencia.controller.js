@@ -1,0 +1,86 @@
+const transferenciaService = require("../services/transferencia.service");
+const { validateTransferencia } = require("../validators/transferencia.validator");
+const { toTransferenciaResponse } = require("../dtos/transferencia.dto");
+const {
+  JuzgadoNotFoundError,
+  ExpedienteNotFoundError,
+  ExpedienteInconsistenteError,
+} = require("../errors/expediente.errors");
+const {
+  ExtractorNoDisponibleError,
+  ExtractorTimeoutError,
+  ExtractorRespuestaInvalidaError,
+  PdfNoProcesableError,
+} = require("../errors/transferencia.errors");
+
+// Paso 1: lee el PDF (ya recibido y verificado por uploadPdf) y devuelve un
+// borrador para revisar. No guarda nada
+async function extraerTransferencia(req, res) {
+  try {
+    const resultado = await transferenciaService.extraerTransferencia({
+      buffer: req.file.buffer,
+      nombre: req.file.originalname,
+    });
+    return res.status(200).json(resultado);
+  } catch (error) {
+    if (error instanceof PdfNoProcesableError) {
+      return res.status(422).json({ status: "error", message: error.message });
+    }
+    if (error instanceof ExtractorRespuestaInvalidaError) {
+      return res.status(502).json({ status: "error", message: error.message });
+    }
+    if (error instanceof ExtractorNoDisponibleError) {
+      return res.status(503).json({ status: "error", message: error.message });
+    }
+    if (error instanceof ExtractorTimeoutError) {
+      return res.status(504).json({ status: "error", message: error.message });
+    }
+
+    // Nunca se loguea el contenido del PDF
+    console.error(
+      "Transferencia extraction failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudo procesar el PDF" });
+  }
+}
+
+// Paso 2: registra la transferencia revisada por el usuario
+async function createTransferencia(req, res) {
+  const { errors, data } = validateTransferencia(req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const transferencia = await transferenciaService.createTransferencia(
+      data,
+      req.user.id_usuario
+    );
+    return res.status(201).json(toTransferenciaResponse(transferencia));
+  } catch (error) {
+    if (error instanceof JuzgadoNotFoundError || error instanceof ExpedienteNotFoundError) {
+      return res.status(400).json({ status: "error", message: error.message });
+    }
+    if (error instanceof ExpedienteInconsistenteError) {
+      return res.status(409).json({ status: "error", message: error.message });
+    }
+
+    // La transaccion se revirtio: no quedo nada registrado
+    console.error(
+      "Transferencia creation failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudo registrar la transferencia" });
+  }
+}
+
+module.exports = {
+  extraerTransferencia,
+  createTransferencia,
+};
