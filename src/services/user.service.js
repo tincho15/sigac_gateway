@@ -86,4 +86,41 @@ async function updateUser({ id_usuario, updates }) {
   return userRepository.updateUser(id_usuario, updates);
 }
 
-module.exports = { createUser, resetPassword, changePassword, listUsers, updateUser };
+// Metricas de un usuario: cantidad de solicitudes que tiene asignadas por estado.
+// Solo el administrador puede consultarlas (lo restringe la ruta).
+// Incluye todos los estados del catalogo, tambien los que no tienen solicitudes (cantidad 0).
+async function getUserMetrics({ id_usuario, desde, hastaExclusivo }) {
+  if (!(await userRepository.existsById(id_usuario))) {
+    throw new UserNotFoundError();
+  }
+
+  const { estados, conteos } =
+    await userRepository.countSolicitudesAsignadasByEstado(id_usuario, {
+      desde,
+      hastaExclusivo,
+    });
+
+  const cantidadPorEstado = new Map(
+    conteos.map((conteo) => [conteo.id_estado, conteo._count._all])
+  );
+
+  const porEstado = estados.map((estado) => ({
+    id_estado: estado.id_estado,
+    nombre: estado.nombre,
+    cantidad: cantidadPorEstado.get(estado.id_estado) ?? 0,
+  }));
+
+  return {
+    total: porEstado.reduce((suma, estado) => suma + estado.cantidad, 0),
+    solicitudes: porEstado,
+  };
+}
+
+module.exports = {
+  createUser,
+  resetPassword,
+  changePassword,
+  listUsers,
+  updateUser,
+  getUserMetrics,
+};

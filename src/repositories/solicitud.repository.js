@@ -79,6 +79,33 @@ async function findAll({ id_asignado, page, limit, filtros } = {}) {
   return { solicitudes, total };
 }
 
+// Cantidad de solicitudes por estado, segun su fecha de creacion (fecha_inicio)
+// dentro de [desde, hastaExclusivo). Un extremo null deja el rango abierto de ese lado.
+// Devuelve tambien el catalogo de estados para poder informar los que no tienen solicitudes.
+async function countByEstado({ desde, hastaExclusivo }) {
+  const fecha_inicio = {};
+  if (desde) {
+    fecha_inicio.gte = desde;
+  }
+  if (hastaExclusivo) {
+    fecha_inicio.lt = hastaExclusivo;
+  }
+
+  const [estados, conteos] = await Promise.all([
+    prisma.estado.findMany({
+      select: { id_estado: true, nombre: true },
+      orderBy: { id_estado: "asc" },
+    }),
+    prisma.solicitud.groupBy({
+      by: ["id_estado"],
+      where: { fecha_inicio },
+      _count: { _all: true },
+    }),
+  ]);
+
+  return { estados, conteos };
+}
+
 const UNIQUE_CONSTRAINT_VIOLATION = "P2002";
 
 // Todas las funciones (salvo runInTransaction) reciben el cliente de la
@@ -255,6 +282,14 @@ const USUARIO_RESUMEN = {
   select: { id_usuario: true, nombre: true, email: true },
 };
 
+const UBICACION_SELECT = {
+  id_ubicacion: true,
+  localizacion: true,
+  anio: true,
+  materia: true,
+  observaciones: true,
+};
+
 async function findDetalleById(id_solicitud) {
   return prisma.solicitud.findUnique({
     where: { id_solicitud },
@@ -299,14 +334,7 @@ async function findDetalleById(id_solicitud) {
               juzgado: {
                 select: { id_juzgado: true, numero: true, nombre: true },
               },
-              ubicacion: {
-                select: {
-                  id_ubicacion: true,
-                  piso: true,
-                  nro_estanteria: true,
-                  anio: true,
-                },
-              },
+              ubicacion: { select: UBICACION_SELECT },
             },
           },
         },
@@ -335,10 +363,64 @@ async function findDetalleById(id_solicitud) {
   });
 }
 
+// Datos para armar los testigos: los de la solicitud, sus expedientes (con juzgado)
+// y la asignacion vigente, que define quien puede generarlos
+async function findParaTestigos(id_solicitud) {
+  return prisma.solicitud.findUnique({
+    where: { id_solicitud },
+    select: {
+      id_solicitud: true,
+      fecha_inicio: true,
+      origen: true,
+      tipo: { select: { id_tipo: true, nombre: true } },
+      estado: { select: { nombre: true } },
+      asignaciones: {
+        where: { fecha_fin: null },
+        select: { id_asignado: true },
+      },
+      solicitudesExpedientes: {
+        orderBy: { id_expediente: "asc" },
+        select: {
+          expediente: {
+            select: {
+              id_expediente: true,
+              iue: true,
+              ficha: true,
+              nro_archivo: true,
+              juzgado: {
+                select: { id_juzgado: true, numero: true, nombre: true },
+              },
+            },
+          },
+        },
+      },
+    },
+  });
+}
+
+// Ubicaciones de cada par { id_juzgado, anio }: las de ese juzgado para ese año.
+// Devuelve todas juntas, con id_juzgado para poder agruparlas.
+async function findUbicacionesPorJuzgadoYAnio(pares) {
+  if (pares.length === 0) {
+    return [];
+  }
+
+  return prisma.ubicacion.findMany({
+    where: {
+      OR: pares.map(({ id_juzgado, anio }) => ({ id_juzgado, anio })),
+    },
+    select: { ...UBICACION_SELECT, id_juzgado: true },
+    orderBy: [{ localizacion: "asc" }, { id_ubicacion: "asc" }],
+  });
+}
+
 module.exports = {
   findAll,
   buildFiltrosWhere,
+  countByEstado,
   findDetalleById,
+  findParaTestigos,
+  findUbicacionesPorJuzgadoYAnio,
   runInTransaction,
   findTipoById,
   findEstadoByNombre,

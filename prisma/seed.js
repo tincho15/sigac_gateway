@@ -21,12 +21,51 @@ const estados = [
   { nombre: "Cancelada" },
 ];
 
-// Juzgados dummy para desarrollo
-const juzgados = [
-  { numero: "1", nombre: "Juzgado Civil y Comercial N° 1" },
-  { numero: "2", nombre: "Juzgado de Familia N° 2" },
-  { numero: "3", nombre: "Juzgado Laboral N° 3" },
+// Juzgados ({ numero, nombre }; numero es el codigo de juzgado) y sus ubicaciones en
+// el archivo ({ juzgado, anio, localizacion, materia, observaciones }),
+// exportados de la planilla Juzgados_con_ubicaciones.xlsx
+const juzgados = require("./data/juzgados.json");
+const ubicaciones = require("./data/ubicaciones.json");
+
+const UBICACION_CAMPOS = [
+  "id_juzgado",
+  "anio",
+  "localizacion",
+  "materia",
+  "observaciones",
 ];
+
+function ubicacionKey(ubicacion) {
+  return JSON.stringify(UBICACION_CAMPOS.map((campo) => ubicacion[campo] ?? null));
+}
+
+// ubicacion no tiene campo unico: solo se agregan las que todavia no estan, para
+// que el seed se pueda ejecutar varias veces sin duplicarlas. No borra ni modifica
+// las existentes. Devuelve cuantas agrego.
+async function seedUbicaciones() {
+  const registrados = await prisma.juzgado.findMany({ select: { id_juzgado: true, numero: true } });
+  const idPorNumero = new Map(registrados.map((juzgado) => [juzgado.numero, juzgado.id_juzgado]));
+
+  const existentes = await prisma.ubicacion.findMany();
+  const claves = new Set(existentes.map(ubicacionKey));
+
+  const nuevas = [];
+  for (const { juzgado, ...datos } of ubicaciones) {
+    const ubicacion = { ...datos, id_juzgado: idPorNumero.get(juzgado) };
+    if (ubicacion.id_juzgado === undefined) {
+      throw new Error(`ubicaciones.json referencia un juzgado inexistente: ${juzgado}`);
+    }
+
+    const clave = ubicacionKey(ubicacion);
+    if (!claves.has(clave)) {
+      claves.add(clave);
+      nuevas.push(ubicacion);
+    }
+  }
+
+  await prisma.ubicacion.createMany({ data: nuevas });
+  return nuevas.length;
+}
 
 // Usuario dummy para desarrollo: sin 2FA y sin obligacion de cambiar la contraseña
 const adminDummy = {
@@ -51,14 +90,20 @@ async function main() {
   }
 
   // juzgado no tiene campo unico: se busca por numero para no duplicar
+  const juzgadosExistentes = new Map(
+    (await prisma.juzgado.findMany()).map((juzgado) => [juzgado.numero, juzgado])
+  );
   for (const juzgado of juzgados) {
-    const existente = await prisma.juzgado.findFirst({ where: { numero: juzgado.numero } });
-    if (existente) {
+    const existente = juzgadosExistentes.get(juzgado.numero);
+    if (existente && existente.nombre !== juzgado.nombre) {
       await prisma.juzgado.update({ where: { id_juzgado: existente.id_juzgado }, data: juzgado });
-    } else {
-      await prisma.juzgado.create({ data: juzgado });
     }
   }
+  await prisma.juzgado.createMany({
+    data: juzgados.filter((juzgado) => !juzgadosExistentes.has(juzgado.numero)),
+  });
+
+  const ubicacionesAgregadas = await seedUbicaciones();
 
   const rolAdmin =await prisma.rol.findUnique({ where: { nombre: adminDummy.rol } });
   const datosAdmin = {
@@ -77,7 +122,8 @@ async function main() {
     create: { ...datosAdmin, email: adminDummy.email },
   });
 
-  console.log("Catalogos precargados: rol, tipo_solicitud, estado, juzgado");
+  console.log("Catalogos precargados: rol, tipo_solicitud, estado, juzgado, ubicacion");
+  console.log(`Juzgados: ${juzgados.length}. Ubicaciones agregadas: ${ubicacionesAgregadas} de ${ubicaciones.length}`);
   console.log(`Usuario dummy: ${adminDummy.email} / ${adminDummy.password}`);
 }
 
