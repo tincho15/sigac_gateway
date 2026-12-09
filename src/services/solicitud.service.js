@@ -255,6 +255,8 @@ async function getMetricasPorEstado({ desde, hastaExclusivo }) {
     total: porEstado.reduce((suma, estado) => suma + estado.cantidad, 0),
     estados: porEstado,
   };
+}
+
 // Corrige los datos de los expedientes ya registrados que lo pidan en la edicion.
 // Despues de aplicar los cambios, cada expediente debe conservar al menos un
 // identificador, su IUE no puede ser de otro expediente y, si tiene ubicacion,

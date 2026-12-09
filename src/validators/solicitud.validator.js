@@ -408,6 +408,8 @@ function validateMetricasQuery(query) {
       hastaExclusivo: hasta ? new Date(hasta.getTime() + MS_POR_DIA) : null,
     },
   };
+}
+
 /**
  * Valida la edicion de una solicitud (PATCH /solicitudes/:id). Todos los campos
  * son opcionales, pero debe enviarse al menos uno; solo cambian los enviados.
