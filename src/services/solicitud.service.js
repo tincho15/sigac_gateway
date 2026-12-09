@@ -18,7 +18,8 @@ const {
 
 // El administrador ve todas las solicitudes. Cualquier otro rol ve unicamente
 // las que tiene asignadas, para que un rol nuevo no herede acceso total por defecto.
-async function listSolicitudes(user, page = 1, limit = 10) {
+// Los filtros (CU-14 y CU-17) se aplican dentro de las solicitudes visibles.
+async function listSolicitudes(user, page = 1, limit = 10, filtros = {}) {
   const filters = user.rol.nombre === ROLES.ADMINISTRADOR
     ? {}
     : { id_asignado: user.id_usuario };
@@ -27,6 +28,7 @@ async function listSolicitudes(user, page = 1, limit = 10) {
     ...filters,
     page,
     limit,
+    filtros,
   });
 
   return {

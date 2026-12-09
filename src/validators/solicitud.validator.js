@@ -1,6 +1,8 @@
 // Validacion de formato de los datos de una solicitud. No accede a la base:
 // la existencia de tipos, juzgados y expedientes la verifica solicitud.service.
 
+const { readRangoFechas } = require("../utils/fechas");
+
 const INT4_MAX = 2147483647;
 const OBSERVACIONES_MAX_LENGTH = 2000;
 const ORIGEN_MAX_LENGTH = 50;
@@ -475,10 +477,135 @@ function validateUpdateSolicitud(id, body) {
   return { errors, data: { ...data, cambios } };
 }
 
+// Parametros aceptados por el listado de solicitudes (GET /solicitudes)
+const LIST_QUERY_FIELDS = new Set([
+  "page",
+  "limit",
+  "id_solicitud",
+  "id_estado",
+  "fecha_desde",
+  "fecha_hasta",
+  "id_juzgado",
+  "iue",
+  "nro_archivo",
+]);
+const LIST_MAX_LIMIT = 100;
+const MAX_ESTADOS_FILTRO = 10;
+
+// Entero positivo recibido como texto (los parametros de la URL siempre son texto)
+function readIdParam(value, field, errors) {
+  if (value === undefined) {
+    return null;
+  }
+
+  const numero = Number(value);
+  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value) || numero > INT4_MAX) {
+    errors.push(`${field} debe ser un entero positivo`);
+    return null;
+  }
+
+  return numero;
+}
+
+// id_estado admite varios estados: separados por coma (?id_estado=1,2) o
+// repitiendo el parametro (?id_estado=1&id_estado=2)
+function readEstados(value, errors) {
+  if (value === undefined) {
+    return null;
+  }
+
+  const partes = (Array.isArray(value) ? value : [value]).flatMap((item) =>
+    typeof item === "string" ? item.split(",") : [item]
+  );
+  const ids = partes.map((parte) =>
+    typeof parte === "string" ? readIdParam(parte.trim(), "id_estado", []) : null
+  );
+
+  if (ids.length === 0 || ids.some((id) => id === null)) {
+    errors.push("id_estado debe ser uno o varios enteros positivos separados por coma");
+    return null;
+  }
+  if (ids.length > MAX_ESTADOS_FILTRO) {
+    errors.push(`id_estado admite hasta ${MAX_ESTADOS_FILTRO} estados`);
+    return null;
+  }
+
+  return [...new Set(ids)];
+}
+
+/**
+ * Valida la paginacion y los filtros del listado de solicitudes (CU-17) y de la
+ * busqueda por expediente (CU-14). Todos los filtros son opcionales y se
+ * combinan: una solicitud aparece si cumple todos los enviados.
+ *
+ * - id_solicitud: numero exacto de la solicitud
+ * - id_estado: uno o varios estados (1,2 o repitiendo el parametro)
+ * - fecha_desde / fecha_hasta: rango de fecha_inicio (YYYY-MM-DD, inclusivo,
+ *   en hora de Uruguay)
+ * - id_juzgado, iue, nro_archivo: la solicitud debe contener un expediente que
+ *   cumpla todos los enviados. El numero de archivo se repite entre juzgados:
+ *   solo, busca en todos; con id_juzgado, identifica un expediente.
+ *
+ * Un parametro desconocido devuelve error: un nombre mal escrito no debe
+ * devolver el listado sin filtrar como si estuviera filtrado.
+ */
+function validateListSolicitudes(query) {
+  const errors = [];
+  const params = query ?? {};
+
+  const unknownParams = Object.keys(params).filter((key) => !LIST_QUERY_FIELDS.has(key));
+  if (unknownParams.length > 0) {
+    errors.push(`Parametros no permitidos: ${unknownParams.join(", ")}`);
+  }
+
+  // Salvo id_estado, cada parametro se envia una sola vez
+  const repetidos = Object.keys(params).filter(
+    (key) => key !== "id_estado" && LIST_QUERY_FIELDS.has(key) && Array.isArray(params[key])
+  );
+  if (repetidos.length > 0) {
+    errors.push(`Parametros repetidos: ${repetidos.join(", ")}`);
+    return { errors, data: null };
+  }
+
+  const page = params.page === undefined ? 1 : readIdParam(params.page, "page", errors);
+  const limit = params.limit === undefined ? 10 : readIdParam(params.limit, "limit", errors);
+  if (limit !== null && limit > LIST_MAX_LIMIT) {
+    errors.push(`limit admite hasta ${LIST_MAX_LIMIT}`);
+  }
+
+  const { desde, hastaExclusivo } = readRangoFechas(params, errors);
+
+  const filtros = {
+    id_solicitud: readIdParam(params.id_solicitud, "id_solicitud", errors),
+    estados: readEstados(params.id_estado, errors),
+    desde,
+    hastaExclusivo,
+    id_juzgado: readIdParam(params.id_juzgado, "id_juzgado", errors),
+    iue: params.iue === undefined ? null : normalizeIue(params.iue, "iue", errors),
+    nro_archivo: readOptionalString(
+      params.nro_archivo,
+      "nro_archivo",
+      EXPEDIENTE_CAMPO_MAX_LENGTH,
+      errors
+    ),
+  };
+
+  // Un filtro enviado vacio (?iue=) probablemente es un error del formulario:
+  // ignorarlo devolveria resultados sin filtrar
+  for (const campo of ["iue", "nro_archivo"]) {
+    if (typeof params[campo] === "string" && params[campo].trim() === "") {
+      errors.push(`${campo} no puede estar vacio`);
+    }
+  }
+
+  return { errors, data: { page, limit, filtros } };
+}
+
 module.exports = {
   validateSolicitud,
   validateUpdateEstado,
   validateSolicitudId,
   validateMetricasQuery,
   validateUpdateSolicitud,
+  validateListSolicitudes,
 };

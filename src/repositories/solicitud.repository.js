@@ -20,12 +20,48 @@ const LIST_SELECT = {
   _count: { select: { solicitudesExpedientes: true } },
 };
 
+// Condiciones de Prisma para los filtros del listado (ver validateListSolicitudes).
+// Los filtros del expediente se aplican a un mismo expediente de la solicitud.
+function buildFiltrosWhere(filtros = {}) {
+  const where = {};
+
+  if (filtros.id_solicitud) {
+    where.id_solicitud = filtros.id_solicitud;
+  }
+  if (filtros.estados) {
+    where.id_estado = { in: filtros.estados };
+  }
+  if (filtros.desde || filtros.hastaExclusivo) {
+    where.fecha_inicio = {
+      ...(filtros.desde && { gte: filtros.desde }),
+      ...(filtros.hastaExclusivo && { lt: filtros.hastaExclusivo }),
+    };
+  }
+
+  const expediente = {};
+  if (filtros.id_juzgado) {
+    expediente.id_juzgado = filtros.id_juzgado;
+  }
+  if (filtros.iue) {
+    expediente.iue = filtros.iue;
+  }
+  if (filtros.nro_archivo) {
+    expediente.nro_archivo = { equals: filtros.nro_archivo, mode: "insensitive" };
+  }
+  if (Object.keys(expediente).length > 0) {
+    where.solicitudesExpedientes = { some: { expediente } };
+  }
+
+  return where;
+}
+
 // Sin id_asignado devuelve todas las solicitudes. Con id_asignado, solo las que
-// tienen una asignación vigente a ese usuario.
-async function findAll({ id_asignado, page, limit } = {}) {
-  const where = id_asignado === undefined
-    ? {}
-    : { asignaciones: { some: { id_asignado, fecha_fin: null } } };
+// tienen una asignación vigente a ese usuario. Los filtros se suman a esa condición.
+async function findAll({ id_asignado, page, limit, filtros } = {}) {
+  const where = buildFiltrosWhere(filtros);
+  if (id_asignado !== undefined) {
+    where.asignaciones = { some: { id_asignado, fecha_fin: null } };
+  }
 
   const skip = (page - 1) * limit;
 
@@ -380,6 +416,7 @@ async function findUbicacionesPorJuzgadoYAnio(pares) {
 
 module.exports = {
   findAll,
+  buildFiltrosWhere,
   countByEstado,
   findDetalleById,
   findParaTestigos,
