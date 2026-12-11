@@ -37,6 +37,36 @@ function camposInconsistentes(existente, datos) {
   return campos;
 }
 
+// Explica en que difieren los datos indicados del expediente registrado (con su juzgado),
+// con los valores de ambos para que el usuario sepa que corregir. El frontend reconoce
+// estos mensajes por "ya está registrado"
+function describirInconsistencias(existente, datos, campos) {
+  const diferencias = [];
+  const aVerificar = ["el IUE"];
+
+  if (campos.includes("id_juzgado")) {
+    const { nombre, numero } = existente.juzgado;
+    diferencias.push(`en otro juzgado: ${nombre} (Nº ${numero})`);
+    aVerificar.push("el juzgado elegido");
+  }
+  if (campos.includes("ficha")) {
+    diferencias.push(`con la ficha "${existente.ficha}", no "${datos.ficha}"`);
+    aVerificar.push("la ficha");
+  }
+  if (campos.includes("nro_archivo")) {
+    diferencias.push(
+      `con el número de archivo "${existente.nro_archivo}", no "${datos.nro_archivo}"`
+    );
+    aVerificar.push("el número de archivo");
+  }
+
+  const lista = new Intl.ListFormat("es", { type: "conjunction" });
+  return (
+    `el expediente con IUE ${existente.iue} ya está registrado ${diferencias.join("; y ")}. ` +
+    `Verifique ${lista.format(aVerificar)}.`
+  );
+}
+
 // Expedientes ya registrados con alguno de los IUE indicados, por IUE
 async function findExistentesPorIue(tx, iues) {
   const existentesPorIue = new Map();
@@ -159,7 +189,7 @@ async function resolveExpedientes(tx, expedientes, { id_juzgado, porNroArchivo =
         const campos = camposInconsistentes(existente, item.datos);
         if (campos.length > 0) {
           throw new ExpedienteInconsistenteError(
-            `expedientes[${index}]: el expediente con IUE ${existente.iue} ya esta registrado con otro valor en: ${campos.join(", ")}`
+            `expedientes[${index}]: ${describirInconsistencias(existente, item.datos, campos)}`
           );
         }
         id_expediente = existente.id_expediente;
@@ -187,8 +217,8 @@ async function resolveExpedientes(tx, expedientes, { id_juzgado, porNroArchivo =
 // registra nada ni lanza errores. Para cada expediente indicado por sus datos dice
 // si ya esta registrado y en que campos difiere del registrado. Se busca por IUE y, si
 // se indica id_juzgado, por numero de archivo en ese juzgado.
-// Devuelve, en el mismo orden, { id_expediente: number|null, inconsistencias: string[],
-// posibles: number[] } (posibles: ids con el mismo numero de archivo que podrian serlo).
+// Devuelve, en el mismo orden, { id_expediente: number|null, inconsistencias: string|null
+// (el mensaje que las explica), posibles: number[] } (posibles: ids con el mismo numero de archivo que podrian serlo).
 async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } = {}) {
   const existentesPorIue = await findExistentesPorIue(
     tx,
@@ -201,9 +231,14 @@ async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } =
   return datosExpedientes.map((datos) => {
     const porIue = datos.iue && existentesPorIue.get(datos.iue);
     if (porIue) {
+      // Sin juzgado identificado, no tiene sentido comparar el juzgado
+      const campos = camposInconsistentes(porIue, datos).filter(
+        (campo) => campo !== "id_juzgado" || id_juzgado !== null
+      );
       return {
         id_expediente: porIue.id_expediente,
-        inconsistencias: camposInconsistentes(porIue, datos),
+        inconsistencias:
+          campos.length > 0 ? describirInconsistencias(porIue, datos, campos) : null,
         posibles: [],
       };
     }
@@ -211,7 +246,7 @@ async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } =
     const { existente, posibles } = buscarPorNroArchivo(datos, registradosPorNroArchivo);
     return {
       id_expediente: existente?.id_expediente ?? null,
-      inconsistencias: [],
+      inconsistencias: null,
       posibles: posibles.map((expediente) => expediente.id_expediente),
     };
   });

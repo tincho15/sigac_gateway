@@ -151,14 +151,8 @@ async function extraerTransferencia({ id_juzgado = null, ...archivo }) {
       const { item, index } = buscables[posicion];
       idsRegistrados[index] = id_expediente;
 
-      // Sin juzgado identificado, no tiene sentido comparar el juzgado
-      const campos = juzgado
-        ? inconsistencias
-        : inconsistencias.filter((campo) => campo !== "id_juzgado");
-      if (campos.length > 0) {
-        errores.push(
-          `expedientes[${index}]: el expediente con IUE ${item.iue} ya esta registrado con otro valor en: ${campos.join(", ")}`
-        );
+      if (inconsistencias !== null) {
+        errores.push(`expedientes[${index}]: ${inconsistencias}`);
       } else if (posibles.length > 0) {
         advertencias.push(
           `expedientes[${index}]: ya hay otro expediente con el número de archivo ${item.nro_archivo} en este juzgado (id ${posibles.join(", ")}); verifique que no sea el mismo, porque se registrará como nuevo`

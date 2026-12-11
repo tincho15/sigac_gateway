@@ -14,7 +14,7 @@ async function findJuzgadoIds(tx, ids) {
   return juzgados.map((juzgado) => juzgado.id_juzgado);
 }
 
-// Catalogo completo de juzgados: para identificar el juzgado de un texto extraido
+// Catalogo completo de juzgados: para listarlo y para identificar el de un texto extraido
 async function findAllJuzgados(tx) {
   return tx.juzgado.findMany({
     select: { id_juzgado: true, numero: true, nombre: true },
@@ -27,7 +27,10 @@ async function findExpedientesByIds(tx, ids) {
 }
 
 async function findExpedientesByIues(tx, iues) {
-  return tx.expediente.findMany({ where: { iue: { in: iues } } });
+  return tx.expediente.findMany({
+    where: { iue: { in: iues } },
+    include: { juzgado: { select: { numero: true, nombre: true } } },
+  });
 }
 
 // Expedientes del juzgado que tienen numero de archivo. Se devuelven todos porque un
