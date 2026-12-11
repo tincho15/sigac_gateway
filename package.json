@@ -17,6 +17,8 @@
   "scripts": {
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
+    "test": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js",
+    "test:coverage": "node --experimental-vm-modules --no-warnings=ExperimentalWarning node_modules/jest/bin/jest.js --coverage",
     "prisma:generate": "prisma generate",
     "db:up": "docker compose up -d",
     "db:down": "docker compose down",
@@ -43,6 +45,7 @@
     "qrcode": "^1.5.4"
   },
   "devDependencies": {
+    "jest": "^30.4.2",
     "prisma": "^6.19.0"
   },
   "prisma": {
