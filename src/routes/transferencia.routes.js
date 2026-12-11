@@ -20,11 +20,14 @@ router.post(
   transferenciaController.extraerTransferencia
 );
 
-// Paso 2: confirmar el borrador (JSON) y registrar la transferencia con sus expedientes
+// Paso 2: confirmar el borrador (JSON) y registrar la transferencia con sus expedientes.
+// No hay limite de expedientes: el JSON puede superar los 100 KB por defecto. Se lee
+// despues de autenticar, para no procesar 10 MB de quien no puede usar el endpoint
 router.post(
   "/",
   authenticate,
   authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  express.json({ limit: "10mb" }),
   transferenciaController.createTransferencia
 );
 
