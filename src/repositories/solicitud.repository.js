@@ -1,5 +1,6 @@
 const prisma = require("../config/prisma");
-const { ExpedienteInconsistenteError } = require("../errors/solicitud.errors");
+const { ExpedienteInconsistenteError } = require("../errors/expediente.errors");
+const { UNIQUE_CONSTRAINT_VIOLATION } = require("./expediente.repository");
 
 // Campos que se exponen en el listado. La asignación vigente es la que no tiene fecha_fin.
 const LIST_SELECT = {
@@ -106,8 +107,6 @@ async function countByEstado({ desde, hastaExclusivo }) {
   return { estados, conteos };
 }
 
-const UNIQUE_CONSTRAINT_VIOLATION = "P2002";
-
 // Todas las funciones (salvo runInTransaction) reciben el cliente de la
 // transacción en curso (tx) para que la solicitud se registre completa o no se registre.
 
@@ -131,36 +130,6 @@ async function findTipoById(tx, id_tipo) {
 
 async function findEstadoByNombre(tx, nombre) {
   return tx.estado.findUnique({ where: { nombre } });
-}
-
-async function findJuzgadoIds(tx, ids) {
-  const juzgados = await tx.juzgado.findMany({
-    where: { id_juzgado: { in: ids } },
-    select: { id_juzgado: true },
-  });
-  return juzgados.map((juzgado) => juzgado.id_juzgado);
-}
-
-async function findExpedientesByIds(tx, ids) {
-  return tx.expediente.findMany({ where: { id_expediente: { in: ids } } });
-}
-
-async function findExpedientesByIues(tx, iues) {
-  return tx.expediente.findMany({ where: { iue: { in: iues } } });
-}
-
-async function createExpediente(tx, datos) {
-  try {
-    return await tx.expediente.create({ data: datos });
-  } catch (error) {
-    // Otra operación registró el mismo IUE entre la consulta y la inserción.
-    if (error.code === UNIQUE_CONSTRAINT_VIOLATION) {
-      throw new ExpedienteInconsistenteError(
-        `El expediente con IUE ${datos.iue} se registró en simultáneo por otra operación; reintente`
-      );
-    }
-    throw error;
-  }
 }
 
 // Datos para decidir si el usuario puede editar la solicitud: estado actual y
@@ -424,10 +393,6 @@ module.exports = {
   runInTransaction,
   findTipoById,
   findEstadoByNombre,
-  findJuzgadoIds,
-  findExpedientesByIds,
-  findExpedientesByIues,
-  createExpediente,
   createSolicitud,
   findSolicitudParaEdicion,
   findExpedientesParaEdicion,

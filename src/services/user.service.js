@@ -82,6 +82,12 @@ async function listUsers() {
   }));
 }
 
+// Funcionarios activos, solo con su nombre: lo pueden consultar los dos roles
+async function listFuncionarios() {
+  const funcionarios = await userRepository.findFuncionariosActivos();
+  return funcionarios.sort((a, b) => nameCollator.compare(a.nombre, b.nombre));
+}
+
 async function updateUser({ id_usuario, updates }) {
   return userRepository.updateUser(id_usuario, updates);
 }
@@ -121,6 +127,7 @@ module.exports = {
   resetPassword,
   changePassword,
   listUsers,
+  listFuncionarios,
   updateUser,
   getUserMetrics,
 };
