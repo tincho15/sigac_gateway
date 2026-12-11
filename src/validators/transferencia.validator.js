@@ -88,7 +88,7 @@ function validateTransferencia(body) {
     );
   }
 
-  // Fecha de la transferencia segun el PDF (YYYY-MM-DD). Sin fecha, se usa la actual
+  // Fecha de la transferencia segun el archivo (YYYY-MM-DD). Sin fecha, se usa la actual
   const fecha = readFechaDia(body.fecha ?? undefined, "fecha", errors);
   if (fecha && fecha > new Date()) {
     errors.push("fecha no puede ser futura");
@@ -121,4 +121,20 @@ function validateTransferencia(body) {
   };
 }
 
-module.exports = { validateTransferencia };
+// Campos que acompañan al archivo en POST /transferencias/extraccion. Llegan como texto
+// (multipart/form-data). id_juzgado es opcional: el juzgado que eligio el usuario
+function validateExtraccion(body) {
+  const errors = [];
+  const valor = body?.id_juzgado;
+  if (valor === undefined || valor === "") {
+    return { errors, data: { id_juzgado: null } };
+  }
+
+  const id_juzgado = /^\d+$/.test(valor) ? Number(valor) : NaN;
+  if (!isPositiveInt(id_juzgado)) {
+    errors.push("id_juzgado debe ser un entero positivo");
+  }
+  return { errors, data: { id_juzgado } };
+}
+
+module.exports = { validateTransferencia, validateExtraccion };

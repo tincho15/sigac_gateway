@@ -49,11 +49,58 @@ async function findExistentesPorIue(tx, iues) {
   return existentesPorIue;
 }
 
+// Forma comparable de una ficha o numero de archivo: "001/1997" y "1 / 1997" son el
+// mismo, igual que "16/1990 BIS" y "16/1990 bis"
+function identificadorComparable(valor) {
+  return valor === null
+    ? null
+    : valor.toUpperCase().replace(/\s+/g, "").replace(/(^|\D)0+(?=\d)/g, "$1");
+}
+
+// Expedientes ya registrados en el juzgado, por numero de archivo comparable
+async function findRegistradosPorNroArchivo(tx, id_juzgado) {
+  const porNroArchivo = new Map();
+  for (const expediente of await expedienteRepository.findExpedientesConNroArchivo(tx, id_juzgado)) {
+    const clave = identificadorComparable(expediente.nro_archivo);
+    porNroArchivo.set(clave, [...(porNroArchivo.get(clave) ?? []), expediente]);
+  }
+  return porNroArchivo;
+}
+
+// Busca un expediente sin IUE (o con uno que no esta registrado) por su numero de
+// archivo dentro del juzgado. Devuelve:
+// - existente: el registrado que es el mismo expediente, o null
+// - posibles: registrados con el mismo numero que podrian serlo, pero no es seguro. Un
+//   juzgado puede repetir un numero por error, asi que no se asume: decide el usuario
+function buscarPorNroArchivo(datos, registradosPorNroArchivo) {
+  const candidatos =
+    (datos.nro_archivo &&
+      registradosPorNroArchivo.get(identificadorComparable(datos.nro_archivo))) ||
+    [];
+
+  // Un IUE distinto es otro expediente; si el registrado no tiene IUE, no se sabe
+  if (datos.iue) {
+    return { existente: null, posibles: candidatos.filter(({ iue }) => iue === null) };
+  }
+
+  const ficha = identificadorComparable(datos.ficha);
+  const mismaFicha = candidatos.filter((c) => identificadorComparable(c.ficha) === ficha);
+  const compatibles = mismaFicha.length > 0
+    ? mismaFicha
+    : candidatos.filter((c) => c.ficha === null || ficha === null);
+
+  return compatibles.length === 1
+    ? { existente: compatibles[0], posibles: [] }
+    : { existente: null, posibles: candidatos };
+}
+
 // Traduce cada expediente a un id_expediente: verifica los referenciados por id,
 // reutiliza los que ya existen por IUE (si sus datos coinciden) y registra los nuevos.
+// Con porNroArchivo (requiere id_juzgado), los que no tienen IUE tambien se reutilizan
+// si ya existe uno con el mismo numero de archivo en el juzgado.
 // Con id_juzgado, ademas exige que los referenciados por id sean de ese juzgado
 // (los indicados por sus datos ya se comparan por juzgado con el registrado).
-async function resolveExpedientes(tx, expedientes, { id_juzgado } = {}) {
+async function resolveExpedientes(tx, expedientes, { id_juzgado, porNroArchivo = false } = {}) {
   const referencias = expedientes.filter((item) => item.datos === undefined);
   const conDatos = expedientes.filter((item) => item.datos !== undefined);
 
@@ -94,6 +141,10 @@ async function resolveExpedientes(tx, expedientes, { id_juzgado } = {}) {
     conDatos.map((item) => item.datos.iue).filter(Boolean)
   );
 
+  const registradosPorNroArchivo = porNroArchivo
+    ? await findRegistradosPorNroArchivo(tx, id_juzgado)
+    : new Map();
+
   const resueltos = [];
   // Mismo expediente indicado de dos formas (por id y por IUE): indice de la primera
   const indicePorId = new Map();
@@ -113,8 +164,10 @@ async function resolveExpedientes(tx, expedientes, { id_juzgado } = {}) {
         }
         id_expediente = existente.id_expediente;
       } else {
-        const creado = await expedienteRepository.createExpediente(tx, item.datos);
-        id_expediente = creado.id_expediente;
+        const registrado =
+          buscarPorNroArchivo(item.datos, registradosPorNroArchivo).existente ??
+          (await expedienteRepository.createExpediente(tx, item.datos));
+        id_expediente = registrado.id_expediente;
       }
     }
 
@@ -132,22 +185,34 @@ async function resolveExpedientes(tx, expedientes, { id_juzgado } = {}) {
 
 // Version de solo lectura de resolveExpedientes, para una vista previa: no
 // registra nada ni lanza errores. Para cada expediente indicado por sus datos dice
-// si ya esta registrado (por IUE) y en que campos difiere del registrado.
-// Devuelve, en el mismo orden, { id_expediente: number|null, inconsistencias: string[] }.
-async function analizarExpedientes(tx, datosExpedientes) {
+// si ya esta registrado y en que campos difiere del registrado. Se busca por IUE y, si
+// se indica id_juzgado, por numero de archivo en ese juzgado.
+// Devuelve, en el mismo orden, { id_expediente: number|null, inconsistencias: string[],
+// posibles: number[] } (posibles: ids con el mismo numero de archivo que podrian serlo).
+async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } = {}) {
   const existentesPorIue = await findExistentesPorIue(
     tx,
     datosExpedientes.map((datos) => datos.iue).filter(Boolean)
   );
 
+  const registradosPorNroArchivo =
+    id_juzgado === null ? new Map() : await findRegistradosPorNroArchivo(tx, id_juzgado);
+
   return datosExpedientes.map((datos) => {
-    const existente = datos.iue && existentesPorIue.get(datos.iue);
-    if (!existente) {
-      return { id_expediente: null, inconsistencias: [] };
+    const porIue = datos.iue && existentesPorIue.get(datos.iue);
+    if (porIue) {
+      return {
+        id_expediente: porIue.id_expediente,
+        inconsistencias: camposInconsistentes(porIue, datos),
+        posibles: [],
+      };
     }
+
+    const { existente, posibles } = buscarPorNroArchivo(datos, registradosPorNroArchivo);
     return {
-      id_expediente: existente.id_expediente,
-      inconsistencias: camposInconsistentes(existente, datos),
+      id_expediente: existente?.id_expediente ?? null,
+      inconsistencias: [],
+      posibles: posibles.map((expediente) => expediente.id_expediente),
     };
   });
 }

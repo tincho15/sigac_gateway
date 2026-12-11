@@ -2,21 +2,23 @@ const {
   ExtractorNoDisponibleError,
   ExtractorTimeoutError,
   ExtractorRespuestaInvalidaError,
-  PdfNoProcesableError,
+  ArchivoNoProcesableError,
 } = require("../errors/transferencia.errors");
 
-// Cliente de la API Python (sigac_extractor) que lee los PDF de transferencias.
+// Cliente de la API Python (sigac_extractor) que lee los relacionados de
+// transferencia, en PDF u ODS.
 // Es el unico modulo que conoce su URL y su formato de respuesta.
 //
-// Contrato (a implementar en el extractor):
+// Contrato:
 //   POST {PDF_EXTRACTOR_URL}/extracciones/transferencia
-//   multipart/form-data, campo "archivo" con el PDF
+//   multipart/form-data, campo "archivo" con el PDF u ODS
 //   Header X-Internal-Token: {PDF_EXTRACTOR_TOKEN}
 //
 //   200 OK:
 //   {
-//     "metodo": "texto" | "ocr",
+//     "metodo": "texto" | "ocr" | "ods",
 //     "juzgado":          { "valor": "Trib.Apel. Civil 1 T", "confianza": 0.97 },
+//     "departamento":     { "valor": "MONTEVIDEO", "confianza": 0.97 },
 //     "fecha":            { "valor": "2026-11-30", "confianza": 0.99 },   // YYYY-MM-DD
 //     "usuario_receptor": { "valor": "Ana Pérez", "confianza": 0.91 },
 //     "observaciones":    { "valor": null, "confianza": null },
@@ -28,11 +30,17 @@ const {
 //   El extractor solo devuelve lo que lee, tal cual: normalizar y validar contra la
 //   base es tarea del backend.
 //
-//   422: el PDF no se pudo procesar, con { "detail": "motivo" }
+//   422: el archivo no se pudo procesar, con { "detail": "motivo" }
 
 const RUTA_EXTRACCION = "/extracciones/transferencia";
 const TIMEOUT_MS_DEFAULT = 60_000;
-const CAMPOS_CABECERA = ["juzgado", "fecha", "usuario_receptor", "observaciones"];
+const CAMPOS_CABECERA = [
+  "juzgado",
+  "departamento",
+  "fecha",
+  "usuario_receptor",
+  "observaciones",
+];
 const CAMPOS_EXPEDIENTE = ["iue", "ficha", "nro_archivo", "observaciones"];
 
 function isPlainObject(value) {
@@ -118,12 +126,12 @@ const RESPUESTA_MOCK = {
 };
 
 /**
- * Envia el PDF al extractor y devuelve los datos leidos, con el formato del
+ * Envia el archivo al extractor y devuelve los datos leidos, con el formato del
  * contrato ya verificado.
  *
- * @param {{ buffer: Buffer, nombre: string }} archivo
+ * @param {{ buffer: Buffer, nombre: string, tipo: string }} archivo
  */
-async function extraerTransferencia({ buffer, nombre }) {
+async function extraerTransferencia({ buffer, nombre, tipo }) {
   // Se leen en cada llamada para poder cambiarlos sin reiniciar en las pruebas
   if (process.env.PDF_EXTRACTOR_MOCK === "true") {
     return parseRespuesta(RESPUESTA_MOCK);
@@ -137,7 +145,7 @@ async function extraerTransferencia({ buffer, nombre }) {
   const timeoutMs = Number(process.env.PDF_EXTRACTOR_TIMEOUT_MS) || TIMEOUT_MS_DEFAULT;
 
   const form = new FormData();
-  form.append("archivo", new Blob([buffer], { type: "application/pdf" }), nombre || "transferencia.pdf");
+  form.append("archivo", new Blob([buffer], { type: tipo }), nombre || "transferencia");
 
   let response;
   try {
@@ -159,7 +167,7 @@ async function extraerTransferencia({ buffer, nombre }) {
 
   if (response.status === 422) {
     const detalle = typeof body?.detail === "string" ? body.detail : null;
-    throw new PdfNoProcesableError(detalle && `No se pudieron extraer datos del PDF: ${detalle}`);
+    throw new ArchivoNoProcesableError(detalle && `No se pudieron extraer datos del archivo: ${detalle}`);
   }
   if (response.status >= 500) {
     console.error("PDF extractor responded with status", response.status);

@@ -30,6 +30,15 @@ async function findExpedientesByIues(tx, iues) {
   return tx.expediente.findMany({ where: { iue: { in: iues } } });
 }
 
+// Expedientes del juzgado que tienen numero de archivo. Se devuelven todos porque un
+// mismo numero puede estar escrito de varias formas ("001/1997" y "1/1997")
+async function findExpedientesConNroArchivo(tx, id_juzgado) {
+  return tx.expediente.findMany({
+    where: { id_juzgado, nro_archivo: { not: null } },
+    orderBy: { id_expediente: "asc" },
+  });
+}
+
 async function createExpediente(tx, datos) {
   try {
     return await tx.expediente.create({ data: datos });
@@ -50,5 +59,6 @@ module.exports = {
   findAllJuzgados,
   findExpedientesByIds,
   findExpedientesByIues,
+  findExpedientesConNroArchivo,
   createExpediente,
 };

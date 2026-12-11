@@ -120,6 +120,8 @@ El seed precarga los juzgados y sus ubicaciones en el archivo desde `prisma/data
 - `PATCH /solicitudes/:id`: modifica los datos de una solicitud: `id_tipo`, `origen`, `observaciones` y/o `expedientes`. Debe enviarse al menos un campo y solo cambian los enviados (`observaciones: null` las borra). El estado no se modifica aca (ver `PATCH /solicitudes/:id/estado`). Si se envia `expedientes`, es la lista completa de la solicitud: los vinculados que no esten se desvinculan y las observaciones de cada vinculo se reemplazan por las enviadas. Cada expediente es `{ id_expediente, observaciones?, iue?, ficha?, nro_archivo?, id_juzgado? }` para uno ya registrado (los datos enviados se corrigen en el expediente, por lo que el cambio se ve en todas las solicitudes que lo incluyan; `null` borra un identificador) o `{ iue?, ficha?, nro_archivo?, id_juzgado, observaciones? }` para agregar uno por sus datos, igual que en el alta. Un `Administrador` puede modificar cualquier solicitud; un `Funcionario`, solo las que tiene asignadas actualmente. Las solicitudes `Finalizada` o `Cancelada` no se pueden modificar. El cambio se hace en una transaccion: si falla, la solicitud conserva sus datos originales. Devuelve `200` con el detalle actualizado (mismo formato que `GET /solicitudes/:id`); `400` si los datos son invalidos o el tipo, juzgado o expediente indicado no existe; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; `409` si la solicitud esta finalizada o cancelada, o si los datos de un expediente contradicen otro ya registrado (p. ej. un IUE que ya pertenece a otro expediente); y `500` con el mensaje "No se pudieron guardar los cambios. Por favor, intente nuevamente". Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `PATCH /solicitudes/:id/estado`: cambia el estado de una solicitud. Recibe `{ "id_estado": <id> }`. Un `Administrador` puede cambiar cualquier solicitud; un `Funcionario`, solo las que tiene asignadas actualmente. Se puede pasar de cualquier estado a cualquier otro. Al pasar a `Finalizada` o `Cancelada` se registra `fecha_fin` en la solicitud; si despues se pasa a otro estado, `fecha_fin` vuelve a `null`. El cambio se hace en una transaccion: si falla, la solicitud conserva su estado anterior. Devuelve `200` con `id_solicitud`, `fecha_fin` y el nuevo `estado`; `400` si el id o `id_estado` no son enteros positivos o el estado no existe; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `500` con el mensaje "No se pudo actualizar el estado de la solicitud. Por favor, intente nuevamente". Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `GET /solicitudes/:id/testigos`: genera un testigo por cada expediente de la solicitud (el placeholder que ocupa su lugar mientras esta desarchivado). No guarda nada: devuelve los datos para que el frontend los muestre, permita corregirlos e imprima. Cada elemento de `testigos` tiene `expediente` (`id_expediente`, `iue`, `ficha`, `nro_archivo`), `juzgado` (`id_juzgado`, `numero`, `nombre`), `anio_archivo` (el año del `nro_archivo`, que tiene la forma `ordinal/año`, p. ej. `1/2016`; `null` si el expediente no tiene `nro_archivo` o no tiene esa forma), `ubicaciones` (todas las del juzgado del expediente para `anio_archivo`, cada una con `id_ubicacion`, `localizacion`, `sector`, `anio`, `materia` y `observaciones`; `materia` y `observaciones` indican que hay en esa ubicacion; `sector` es `Planta Baja`, `Piso 1`, `SubSuelo` o `Deposito Remates` segun el prefijo `PB`, `P1`, `SS` o `DR` de la localizacion, o `null` si no tiene uno; la lista queda vacia si no se conoce el año o el juzgado no tiene ubicaciones para ese año), `solicitud` (`id_solicitud`, `tipo`, `origen`, `fecha_inicio`), `generado_por` (`id_usuario`, `nombre`) y `fecha_generacion`. La solicitud debe estar `En Proceso`. Un `Administrador` puede generarlos para cualquier solicitud; un `Funcionario`, solo para las que tiene asignadas actualmente. Devuelve `200` con `{ status, testigos }`; `400` si el id no es un entero positivo; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `409` si la solicitud no esta `En Proceso`. Requiere autenticacion y rol `Administrador` o `Funcionario`.
+- `POST /transferencias/extraccion`: lee un relacionado de transferencia y devuelve un borrador para revisar. No guarda nada. Ver [Carga de transferencias](#carga-de-transferencias).
+- `POST /transferencias`: registra una transferencia ya revisada, con sus expedientes. Ver [Carga de transferencias](#carga-de-transferencias).
 
 ## Autenticacion y control de roles
 
@@ -393,3 +395,39 @@ La solicitud queda en estado `Pendiente`, sin asignaciones, con `fecha_inicio` e
 - `201`: la solicitud creada, con `fecha_inicio`, `fecha_fin`, `id_usuario` del usuario autenticado, `tipo`, `estado`, `pendiente_asignacion: true` y la lista de `expedientes`.
 - `400`: datos invalidos (`errors` con todos los problemas encontrados) o un tipo, juzgado o expediente inexistente (`message`).
 - `409`: un expediente contradice los datos de uno registrado, o el mismo expediente aparece por id y por IUE.
+
+## Carga de transferencias
+
+Un relacionado de transferencia es el listado de expedientes que un juzgado envia al Archivo. Se carga en dos pasos; ambos requieren autenticacion y rol `Administrador` o `Funcionario`. Los datos del archivo los lee la API Python `sigac_extractor` (variables `PDF_EXTRACTOR_*`).
+
+### 1. `POST /transferencias/extraccion`
+
+`multipart/form-data` con:
+
+- `archivo`: el PDF o la planilla ODS, de hasta 10 MB. El formato se reconoce por su contenido.
+- `id_juzgado` (opcional): el juzgado elegido por el usuario. Sin el, solo se reconocen por IUE los expedientes ya registrados; conviene repetir la extraccion cuando el usuario elige el juzgado.
+
+Devuelve `200` con:
+
+- `borrador`: los datos con la forma de `POST /transferencias`.
+- `errores`: lo que impediria confirmar el borrador tal como esta. `usuario_receptor` es obligatorio y los formularios no suelen traerlo: lo completa siempre el usuario.
+- `advertencias`: lo que conviene revisar (lecturas dudosas, cantidad de expedientes nuevos, numeros de archivo que ya tiene otro expediente, expedientes que ya figuran en otra transferencia).
+- `juzgados_sugeridos`: hasta 5 juzgados (`id_juzgado`, `numero`, `nombre`) para que el usuario elija, si el del archivo no coincide exactamente con uno registrado. Primero va el de la sede de la mayoria de los IUE y despues los de nombre parecido, teniendo en cuenta el departamento.
+- `juzgado_extraido`, `departamento_extraido`, `metodo` (`texto`, `ocr` u `ods`), `confianza` y `expedientes` (en el orden del borrador, con `id_expediente` si ya esta registrado).
+
+Errores: `400` sin archivo o con un `id_juzgado` invalido o inexistente; `413` si supera el tamaño; `415` si no es PDF ni ODS; `422` si no se pudo leer; `502`, `503` o `504` si falla el extractor.
+
+### 2. `POST /transferencias`
+
+Recibe `id_juzgado`, `usuario_receptor`, `expedientes` y, opcionales, `fecha` (`YYYY-MM-DD`; si falta, la actual) y `observaciones`. Todo se registra en una transaccion.
+
+Los expedientes ya registrados se reutilizan en vez de duplicarse:
+
+- Por IUE, si sus datos coinciden (si no, `409`).
+- Sin IUE, por numero de archivo dentro del juzgado, si la ficha es la misma o falta en uno de los dos. `001/1997` y `1/1997` se consideran iguales. Si la ficha es otra, o hay varios posibles, se registra uno nuevo.
+
+Devuelve `201` con la transferencia; `400` si los datos son invalidos; `409` si contradicen un expediente registrado.
+
+## Pendiente de validar con el equipo
+
+- **Expedientes duplicados al registrar o editar solicitudes.** Las transferencias reconocen un expediente sin IUE por su numero de archivo dentro del juzgado (ver [Carga de transferencias](#carga-de-transferencias)), pero `POST /solicitudes` y `PATCH /solicitudes/:id` solo lo buscan por IUE. Si se pide por sus datos un expediente sin IUE que ya llego en una transferencia, se registra uno nuevo en vez de vincular el existente. Propuesta: usar la misma deteccion en solicitudes (opcion `porNroArchivo` de `resolveExpedientes`, en `src/services/expediente.service.js`, que hoy admite un solo juzgado por llamada y habria que adaptar, porque una solicitud puede tener expedientes de varios).

@@ -5,44 +5,10 @@ const { resolveExpedientes, analizarExpedientes } = require("./expediente.servic
 const { validateTransferencia } = require("../validators/transferencia.validator");
 const { normalizeIue } = require("../validators/expediente.validator");
 const { JuzgadoNotFoundError } = require("../errors/expediente.errors");
+const { identificarJuzgado, sugerirJuzgados } = require("../utils/juzgados");
 
 // Por debajo de esta confianza, un dato extraido se marca para que el usuario lo revise
 const UMBRAL_CONFIANZA = 0.8;
-
-// Texto comparable: sin tildes, mayusculas, espacios ni signos ("Trib.Apel. Civil 1 T"
-// y "TRIB APEL CIVIL 1T" quedan iguales)
-function textoComparable(texto) {
-  return texto
-    .normalize("NFD")
-    .replace(/[\u0300-\u036f]/g, "")
-    .toLowerCase()
-    .replace(/[^a-z0-9]/g, "");
-}
-
-// Identifica el juzgado del texto extraido: por nombre o, si el texto es solo un
-// numero, por numero. Devuelve null si no hay una unica coincidencia, para que el
-// usuario lo elija.
-// TODO: ajustar con PDF reales (abreviaturas, errores tipicos del OCR)
-function identificarJuzgado(texto, juzgados) {
-  if (!texto) {
-    return null;
-  }
-
-  const buscado = textoComparable(texto);
-  const porNombre = juzgados.filter((juzgado) => textoComparable(juzgado.nombre) === buscado);
-  if (porNombre.length === 1) {
-    return porNombre[0];
-  }
-
-  if (/^\d+$/.test(buscado)) {
-    const porNumero = juzgados.filter((juzgado) => juzgado.numero === buscado);
-    if (porNumero.length === 1) {
-      return porNumero[0];
-    }
-  }
-
-  return null;
-}
 
 // Si el IUE extraido es valido, su forma canonica; si no, el texto tal cual, para
 // que el usuario vea lo que se leyo y lo corrija. Devuelve { iue, valido }
@@ -74,18 +40,23 @@ function sinVacios(objeto) {
 }
 
 /**
- * Lee un PDF de transferencia con el extractor y arma un borrador para que el
- * usuario lo revise. No guarda nada.
+ * Lee un relacionado de transferencia (PDF u ODS) con el extractor y arma un borrador
+ * para que el usuario lo revise. No guarda nada.
+ *
+ * id_juzgado es el juzgado que eligio el usuario, si ya lo hizo. Sin el, se usa el del
+ * archivo si coincide exactamente con uno registrado; si no, se devuelven sugerencias.
+ * Los expedientes ya registrados sin IUE solo se reconocen si se conoce el juzgado.
  *
  * Devuelve:
  * - borrador: los datos con la forma de POST /transferencias, para confirmarlos
  *   (corregidos si hace falta)
  * - errores: lo que impediria confirmar el borrador tal como esta
  * - advertencias: lo que conviene revisar (lecturas dudosas, expedientes nuevos)
- * - juzgado_extraido, confianza y expedientes (en el orden del borrador): lo que
+ * - juzgados_sugeridos: si no se pudo identificar el juzgado, los mas probables
+ * - juzgado_extraido, departamento_extraido, confianza y expedientes (en el orden del borrador): lo que
  *   se leyo, para mostrarlo junto al formulario
  */
-async function extraerTransferencia(archivo) {
+async function extraerTransferencia({ id_juzgado = null, ...archivo }) {
   const extraido = await pdfExtractor.extraerTransferencia(archivo);
 
   const errores = [];
@@ -93,7 +64,13 @@ async function extraerTransferencia(archivo) {
 
   return transferenciaRepository.runInTransaction(async (tx) => {
     const juzgados = await expedienteRepository.findAllJuzgados(tx);
-    const juzgado = identificarJuzgado(extraido.juzgado.valor, juzgados);
+    const juzgado =
+      id_juzgado === null
+        ? identificarJuzgado(extraido.juzgado.valor, juzgados)
+        : juzgados.find((item) => item.id_juzgado === id_juzgado);
+    if (juzgado === undefined) {
+      throw new JuzgadoNotFoundError([id_juzgado]);
+    }
 
     const borrador = sinVacios({
       fecha: extraido.fecha.valor,
@@ -114,20 +91,37 @@ async function extraerTransferencia(archivo) {
 
     // Mismas validaciones que al confirmar
     const { errors } = validateTransferencia(borrador);
-    if (juzgado) {
-      errores.push(...errors);
-    } else {
-      // El error generico de id_juzgado se reemplaza por uno que explica el motivo
-      errores.push(...errors.filter((error) => !error.startsWith("id_juzgado ")));
-      errores.push(
-        extraido.juzgado.valor
-          ? `id_juzgado: no se pudo identificar el juzgado "${extraido.juzgado.valor}"; selecciónelo`
-          : "id_juzgado: el PDF no indica el juzgado; selecciónelo"
+    // Los errores genericos de los datos que faltan se reemplazan por uno que explica el
+    // motivo. El receptor no suele figurar en los formularios: lo completa el usuario
+    const faltantes = {};
+    if (!juzgado) {
+      faltantes.id_juzgado = extraido.juzgado.valor
+        ? `no se pudo identificar el juzgado "${extraido.juzgado.valor}"; selecciónelo`
+        : "el archivo no indica el juzgado; selecciónelo";
+    }
+    if (extraido.usuario_receptor.valor === null) {
+      faltantes.usuario_receptor = "el archivo no indica quién recibió la transferencia; complételo";
+    }
+    errores.push(
+      ...errors.filter(
+        (error) => !Object.keys(faltantes).some((campo) => error.startsWith(`${campo} `))
+      ),
+      ...Object.entries(faltantes).map(([campo, motivo]) => `${campo}: ${motivo}`)
+    );
+
+    if (extraido.fecha.valor === null) {
+      advertencias.push(
+        "fecha: el archivo no la indica; si no la completa, se registrará la fecha actual"
       );
     }
 
     advertirConfianza(
-      { fecha: extraido.fecha, usuario_receptor: extraido.usuario_receptor, juzgado: extraido.juzgado },
+      {
+        fecha: extraido.fecha,
+        usuario_receptor: extraido.usuario_receptor,
+        // Si lo eligio el usuario, no importa como se leyo
+        ...(id_juzgado === null && { juzgado: extraido.juzgado }),
+      },
       "",
       advertencias
     );
@@ -135,24 +129,26 @@ async function extraerTransferencia(archivo) {
       advertirConfianza(item, `expedientes[${index}].`, advertencias)
     );
 
-    // Que expedientes ya estan registrados (por IUE) y si coinciden con lo leido.
-    // Solo se buscan los que tienen un IUE valido: los demas ya tienen su error.
-    const conIue = borrador.expedientes
+    // Que expedientes ya estan registrados (por IUE o, conociendo el juzgado, por numero
+    // de archivo) y si coinciden con lo leido. Un IUE invalido ya tiene su error: no se
+    // lo busca hasta que el usuario lo corrija.
+    const buscables = borrador.expedientes
       .map((item, index) => ({ item, index }))
-      .filter(({ index }) => iuesValidos[index]);
+      .filter(({ item, index }) => iuesValidos[index] || item.iue === undefined);
     const analisis = await analizarExpedientes(
       tx,
-      conIue.map(({ item }) => ({
-        iue: item.iue,
+      buscables.map(({ item }) => ({
+        iue: item.iue ?? null,
         ficha: item.ficha ?? null,
         nro_archivo: item.nro_archivo ?? null,
         id_juzgado: juzgado?.id_juzgado ?? null,
-      }))
+      })),
+      { id_juzgado: juzgado?.id_juzgado ?? null }
     );
 
     const idsRegistrados = borrador.expedientes.map(() => null);
-    analisis.forEach(({ id_expediente, inconsistencias }, posicion) => {
-      const { item, index } = conIue[posicion];
+    analisis.forEach(({ id_expediente, inconsistencias, posibles }, posicion) => {
+      const { item, index } = buscables[posicion];
       idsRegistrados[index] = id_expediente;
 
       // Sin juzgado identificado, no tiene sentido comparar el juzgado
@@ -163,17 +159,50 @@ async function extraerTransferencia(archivo) {
         errores.push(
           `expedientes[${index}]: el expediente con IUE ${item.iue} ya esta registrado con otro valor en: ${campos.join(", ")}`
         );
-      } else if (id_expediente === null) {
+      } else if (posibles.length > 0) {
         advertencias.push(
-          `expedientes[${index}]: no esta registrado; se registrara como expediente nuevo al confirmar`
+          `expedientes[${index}]: ya hay otro expediente con el número de archivo ${item.nro_archivo} en este juzgado (id ${posibles.join(", ")}); verifique que no sea el mismo, porque se registrará como nuevo`
         );
       }
     });
+
+    // Un relacionado puede traer cientos de expedientes nuevos: se informan juntos para
+    // no tapar las demas advertencias (cada uno se distingue por su id_expediente null)
+    const nuevos = analisis.filter(({ id_expediente }) => id_expediente === null).length;
+    if (nuevos > 0) {
+      advertencias.push(
+        `${nuevos} de ${borrador.expedientes.length} expedientes no figuran como registrados; se registrarán al confirmar`
+      );
+    }
+
+    const registrados = idsRegistrados.filter((id) => id !== null);
+    if (registrados.length > 0) {
+      const [anterior] = await transferenciaRepository.countExpedientesPorTransferencia(
+        tx,
+        registrados
+      );
+      if (anterior) {
+        advertencias.push(
+          `${anterior.cantidad} de ${borrador.expedientes.length} expedientes ya figuran en la transferencia ${anterior.id_transferencia}; verifique que no la esté cargando de nuevo`
+        );
+      }
+    }
 
     return {
       metodo: extraido.metodo,
       borrador,
       juzgado_extraido: extraido.juzgado.valor,
+      departamento_extraido: extraido.departamento.valor,
+      juzgados_sugeridos: juzgado
+        ? []
+        : sugerirJuzgados(
+            {
+              nombre: extraido.juzgado.valor,
+              departamento: extraido.departamento.valor,
+              iues: iues.filter(({ valido }) => valido).map(({ iue }) => iue),
+            },
+            juzgados
+          ),
       confianza: {
         fecha: extraido.fecha.confianza,
         usuario_receptor: extraido.usuario_receptor.confianza,
@@ -197,7 +226,8 @@ async function extraerTransferencia(archivo) {
 // Registra una transferencia confirmada por el usuario, con sus expedientes, en
 // una unica transaccion: si algo falla no se guarda nada. Recibe los datos ya
 // validados por validateTransferencia. Los expedientes que no existen se registran
-// en el juzgado de la transferencia; los que existen deben ser de ese juzgado.
+// en el juzgado de la transferencia; los que existen (por IUE o, sin IUE, por numero de
+// archivo en ese juzgado) deben ser de ese juzgado.
 async function createTransferencia(data, id_usuario) {
   return transferenciaRepository.runInTransaction(async (tx) => {
     const juzgados = await expedienteRepository.findJuzgadoIds(tx, [data.id_juzgado]);
@@ -207,10 +237,11 @@ async function createTransferencia(data, id_usuario) {
 
     const expedientes = await resolveExpedientes(tx, data.expedientes, {
       id_juzgado: data.id_juzgado,
+      porNroArchivo: true,
     });
 
     return transferenciaRepository.createTransferencia(tx, {
-      // Sin fecha en el PDF, la asigna la base (fecha actual)
+      // Sin fecha, la asigna la base (fecha actual)
       ...(data.fecha && { fecha: data.fecha }),
       usuario_receptor: data.usuario_receptor,
       observaciones: data.observaciones,
@@ -224,5 +255,4 @@ async function createTransferencia(data, id_usuario) {
 module.exports = {
   extraerTransferencia,
   createTransferencia,
-  identificarJuzgado,
 };

@@ -1,5 +1,8 @@
 const transferenciaService = require("../services/transferencia.service");
-const { validateTransferencia } = require("../validators/transferencia.validator");
+const {
+  validateTransferencia,
+  validateExtraccion,
+} = require("../validators/transferencia.validator");
 const { toTransferenciaResponse } = require("../dtos/transferencia.dto");
 const {
   JuzgadoNotFoundError,
@@ -10,20 +13,31 @@ const {
   ExtractorNoDisponibleError,
   ExtractorTimeoutError,
   ExtractorRespuestaInvalidaError,
-  PdfNoProcesableError,
+  ArchivoNoProcesableError,
 } = require("../errors/transferencia.errors");
 
-// Paso 1: lee el PDF (ya recibido y verificado por uploadPdf) y devuelve un
-// borrador para revisar. No guarda nada
+// Paso 1: lee el PDF u ODS (ya recibido y verificado por uploadRelacionado) y devuelve
+// un borrador para revisar. No guarda nada
 async function extraerTransferencia(req, res) {
+  const { errors, data } = validateExtraccion(req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
   try {
     const resultado = await transferenciaService.extraerTransferencia({
       buffer: req.file.buffer,
       nombre: req.file.originalname,
+      tipo: req.file.mimetype,
+      id_juzgado: data.id_juzgado,
     });
     return res.status(200).json(resultado);
   } catch (error) {
-    if (error instanceof PdfNoProcesableError) {
+    if (error instanceof JuzgadoNotFoundError) {
+      return res.status(400).json({ status: "error", message: error.message });
+    }
+    if (error instanceof ArchivoNoProcesableError) {
       return res.status(422).json({ status: "error", message: error.message });
     }
     if (error instanceof ExtractorRespuestaInvalidaError) {
@@ -36,14 +50,14 @@ async function extraerTransferencia(req, res) {
       return res.status(504).json({ status: "error", message: error.message });
     }
 
-    // Nunca se loguea el contenido del PDF
+    // Nunca se loguea el contenido del archivo
     console.error(
       "Transferencia extraction failed:",
       error instanceof Error ? error.name : "Unknown error"
     );
     return res
       .status(500)
-      .json({ status: "error", message: "No se pudo procesar el PDF" });
+      .json({ status: "error", message: "No se pudo procesar el archivo" });
   }
 }
 

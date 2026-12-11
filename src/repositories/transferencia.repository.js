@@ -36,7 +36,23 @@ async function createTransferencia(tx, { expedientes, ...transferencia }) {
   });
 }
 
+// Transferencias que ya incluyen alguno de los expedientes, con cuantos incluye cada
+// una, de la que mas incluye a la que menos: [{ id_transferencia, cantidad }]
+async function countExpedientesPorTransferencia(tx, ids) {
+  const grupos = await tx.transferenciaExpediente.groupBy({
+    by: ["id_transferencia"],
+    where: { id_expediente: { in: ids } },
+    _count: { id_expediente: true },
+    orderBy: { _count: { id_expediente: "desc" } },
+  });
+  return grupos.map(({ id_transferencia, _count }) => ({
+    id_transferencia,
+    cantidad: _count.id_expediente,
+  }));
+}
+
 module.exports = {
   runInTransaction,
+  countExpedientesPorTransferencia,
   createTransferencia,
 };
