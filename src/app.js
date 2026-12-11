@@ -3,6 +3,7 @@ const healthRoutes = require("./routes/health.routes");
 const userRoutes = require("./routes/user.routes");
 const authRoutes = require("./routes/auth.routes");
 const solicitudRoutes = require("./routes/solicitud.routes");
+const juzgadoRoutes = require("./routes/juzgado.routes");
 const transferenciaRoutes = require("./routes/transferencia.routes");
 const { errorHandler } = require("./middlewares/error.middleware");
 
@@ -16,6 +17,7 @@ app.use("/health", healthRoutes);
 app.use("/users", userRoutes);
 app.use("/auth", authRoutes);
 app.use("/solicitudes", solicitudRoutes);
+app.use("/juzgados", juzgadoRoutes);
 // Siempre al final: recibe los errores de todo lo anterior
 app.use(errorHandler);
 

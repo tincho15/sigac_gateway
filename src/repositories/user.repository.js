@@ -1,4 +1,5 @@
 const prisma = require("../config/prisma");
+const { ROLES } = require("../utils/constants");
 const {
   EmailAlreadyInUseError,
   RoleNotFoundError,
@@ -82,6 +83,13 @@ async function findAllUsers() {
   });
 }
 
+async function findFuncionariosActivos() {
+  return prisma.usuario.findMany({
+    where: { activo: true, rol: { nombre: ROLES.FUNCIONARIO } },
+    select: { id_usuario: true, nombre: true },
+  });
+}
+
 async function updateUser(id_usuario, updates) {
   try {
     return await prisma.usuario.update({
@@ -160,5 +168,6 @@ module.exports = {
   findPasswordById,
   updatePasswordById,
   findAllUsers,
+  findFuncionariosActivos,
   updateUser,
 };
