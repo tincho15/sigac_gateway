@@ -12,7 +12,7 @@ const {
 // Contrato:
 //   POST {PDF_EXTRACTOR_URL}/extracciones/transferencia
 //   multipart/form-data, campo "archivo" con el PDF u ODS
-//   Header X-Internal-Token: {PDF_EXTRACTOR_TOKEN}
+//   Header X-Internal-Token: {EXTRACTOR_TOKEN}
 //
 //   200 OK:
 //   {
@@ -152,7 +152,7 @@ async function extraerTransferencia({ buffer, nombre, tipo }) {
     response = await fetch(new URL(RUTA_EXTRACCION, baseUrl), {
       method: "POST",
       body: form,
-      headers: { "X-Internal-Token": process.env.PDF_EXTRACTOR_TOKEN ?? "" },
+      headers: { "X-Internal-Token": process.env.EXTRACTOR_TOKEN ?? "" },
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (error) {

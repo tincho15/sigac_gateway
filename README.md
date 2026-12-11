@@ -398,7 +398,7 @@ La solicitud queda en estado `Pendiente`, sin asignaciones, con `fecha_inicio` e
 
 ## Carga de transferencias
 
-Un relacionado de transferencia es el listado de expedientes que un juzgado envia al Archivo. Se carga en dos pasos; ambos requieren autenticacion y rol `Administrador` o `Funcionario`. Los datos del archivo los lee la API Python `sigac_extractor` (variables `PDF_EXTRACTOR_*`).
+Un relacionado de transferencia es el listado de expedientes que un juzgado envia al Archivo. Se carga en dos pasos; ambos requieren autenticacion y rol `Administrador` o `Funcionario`. Los datos del archivo los lee la API Python `sigac_extractor` (variables `PDF_EXTRACTOR_*` y `EXTRACTOR_TOKEN`).
 
 ### 1. `POST /transferencias/extraccion`
 
