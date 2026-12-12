@@ -1,4 +1,5 @@
 const asignacionRepository = require("../repositories/asignacion.repository");
+const historialService = require("./historial.service");
 const {
   SolicitudNotFoundError,
   FuncionarioInvalidoError,
@@ -36,6 +37,13 @@ async function assignSolicitud({ id_solicitud, id_asignado, id_asignador }) {
       id_asignado,
       id_asignador,
       fecha_asignacion: now,
+    });
+
+    await historialService.registrarAsignacion(tx, {
+      id_solicitud,
+      id_usuario: id_asignador,
+      anterior: vigente?.asignado.nombre ?? null,
+      nuevo: funcionario.nombre,
     });
 
     return { asignacion, created: true };

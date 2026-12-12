@@ -1,4 +1,5 @@
 const solicitudRepository = require("../repositories/solicitud.repository");
+const historialService = require("./historial.service");
 const { toSolicitudListItem } = require("../dtos/solicitud.dto");
 const { ROLES, ESTADOS, ESTADOS_FINALES } = require("../utils/constants");
 const {
@@ -161,7 +162,7 @@ async function createSolicitud(data, id_usuario) {
 
     const expedientes = await resolveExpedientes(tx, data.expedientes);
 
-    return solicitudRepository.createSolicitud(tx, {
+    const solicitud = await solicitudRepository.createSolicitud(tx, {
       origen: data.origen,
       observaciones: data.observaciones,
       id_usuario,
@@ -169,6 +170,15 @@ async function createSolicitud(data, id_usuario) {
       id_estado: pendiente.id_estado,
       expedientes,
     });
+
+    await historialService.registrarCreacion(tx, {
+      id_solicitud: solicitud.id_solicitud,
+      id_usuario,
+      estado: pendiente.nombre,
+      cantidadExpedientes: expedientes.length,
+    });
+
+    return solicitud;
   });
 }
 
@@ -204,6 +214,16 @@ async function updateEstado({ id_solicitud, id_estado, user }) {
       id_estado: nuevo.id_estado,
       fecha_fin,
     });
+
+    // Pasar al mismo estado no es un cambio: no se registra en el historial
+    if (existente.estado.id_estado !== nuevo.id_estado) {
+      await historialService.registrarCambioEstado(tx, {
+        id_solicitud,
+        id_usuario: user.id_usuario,
+        anterior: existente.estado.nombre,
+        nuevo: nuevo.nombre,
+      });
+    }
 
     return { solicitud };
   });
@@ -263,12 +283,13 @@ async function getMetricasPorEstado({ desde, hastaExclusivo }) {
 // Despues de aplicar los cambios, cada expediente debe conservar al menos un
 // identificador, su IUE no puede ser de otro expediente y, si tiene ubicacion,
 // debe seguir en el juzgado de esa ubicacion.
+// Devuelve true si algun dato quedo distinto del que tenia (para el historial).
 async function aplicarCambiosExpedientes(tx, expedientes) {
   const conCambios = [...expedientes.entries()].filter(
     ([, item]) => item.cambios !== undefined && Object.keys(item.cambios).length > 0
   );
   if (conCambios.length === 0) {
-    return;
+    return false;
   }
 
   const ids = conCambios.map(([, item]) => item.id_expediente);
@@ -290,10 +311,12 @@ async function aplicarCambiosExpedientes(tx, expedientes) {
   }
 
   const porId = new Map(existentes.map((expediente) => [expediente.id_expediente, expediente]));
+  let huboCambios = false;
 
   for (const [index, { id_expediente, cambios }] of conCambios) {
     const existente = porId.get(id_expediente);
     const resultado = { ...existente, ...cambios };
+    huboCambios ||= Object.entries(cambios).some(([campo, valor]) => existente[campo] !== valor);
 
     if (EXPEDIENTE_IDENTIFICADORES.every((campo) => !resultado[campo])) {
       throw new ExpedienteInvalidoError(
@@ -318,6 +341,24 @@ async function aplicarCambiosExpedientes(tx, expedientes) {
 
     await solicitudRepository.updateExpediente(tx, id_expediente, cambios);
   }
+
+  return huboCambios;
+}
+
+// true si cambio la lista de expedientes vinculados a la solicitud o la observacion
+// de alguno de esos vinculos
+function cambiaronVinculos(anteriores, nuevos) {
+  const observacionPorId = new Map(
+    anteriores.map((vinculo) => [vinculo.id_expediente, vinculo.observaciones ?? null])
+  );
+  return (
+    nuevos.length !== anteriores.length ||
+    nuevos.some(
+      ({ id_expediente, observaciones }) =>
+        !observacionPorId.has(id_expediente) ||
+        observacionPorId.get(id_expediente) !== (observaciones ?? null)
+    )
+  );
 }
 
 // Modifica los datos de una solicitud (CU-11) en una unica transaccion: si algo
@@ -344,6 +385,11 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
     }
 
     const { expedientes, ...datos } = cambios;
+    // Lo que quedo distinto, para el historial: un campo enviado con su mismo valor
+    // no cuenta como cambio
+    const modificados = Object.keys(datos).filter(
+      (campo) => (datos[campo] ?? null) !== (solicitud[campo] ?? null)
+    );
 
     if (datos.id_tipo !== undefined) {
       const tipo = await solicitudRepository.findTipoById(tx, datos.id_tipo);
@@ -353,7 +399,7 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
     }
 
     if (expedientes !== undefined) {
-      await aplicarCambiosExpedientes(tx, expedientes);
+      const cambiaronDatos = await aplicarCambiosExpedientes(tx, expedientes);
 
       // Los datos ya se corrigieron: el resto es igual que en el alta
       const resueltos = await resolveExpedientes(
@@ -365,10 +411,23 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
         )
       );
       await solicitudRepository.replaceExpedientes(tx, id_solicitud, resueltos);
+
+      if (cambiaronDatos || cambiaronVinculos(solicitud.solicitudesExpedientes, resueltos)) {
+        modificados.push("expedientes");
+      }
     }
 
     if (Object.keys(datos).length > 0) {
       await solicitudRepository.updateSolicitud(tx, id_solicitud, datos);
+    }
+
+    // Guardar sin cambios no se registra en el historial
+    if (modificados.length > 0) {
+      await historialService.registrarModificacion(tx, {
+        id_solicitud,
+        id_usuario: user.id_usuario,
+        campos: modificados,
+      });
     }
   });
 
