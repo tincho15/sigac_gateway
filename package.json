@@ -33,7 +33,7 @@
     "docker:stop": "docker stop sigac-back"
   },
   "engines": {
-    "node": ">=20"
+    "node": ">=24.9"
   },
   "dependencies": {
     "@prisma/client": "^6.19.0",
