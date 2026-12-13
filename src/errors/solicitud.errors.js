@@ -1,29 +1,15 @@
+// Los errores de expedientes y juzgados viven en expediente.errors.js; se
+// reexportan aca para que el modulo de solicitudes los siga importando de un lugar
+const {
+  JuzgadoNotFoundError,
+  ExpedienteNotFoundError,
+  ExpedienteInconsistenteError,
+} = require("./expediente.errors");
+
 class TipoSolicitudNotFoundError extends Error {
   constructor() {
     super("El tipo de solicitud indicado no existe");
     this.name = "TipoSolicitudNotFoundError";
-  }
-}
-
-class JuzgadoNotFoundError extends Error {
-  constructor(ids) {
-    super(`No existen los juzgados indicados: ${ids.join(", ")}`);
-    this.name = "JuzgadoNotFoundError";
-  }
-}
-
-class ExpedienteNotFoundError extends Error {
-  constructor(ids) {
-    super(`No existen los expedientes indicados: ${ids.join(", ")}`);
-    this.name = "ExpedienteNotFoundError";
-  }
-}
-
-// Los datos enviados contradicen un expediente ya registrado
-class ExpedienteInconsistenteError extends Error {
-  constructor(message) {
-    super(message);
-    this.name = "ExpedienteInconsistenteError";
   }
 }
 

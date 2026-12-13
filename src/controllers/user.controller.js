@@ -133,6 +133,21 @@ async function listUsers(_req, res) {
   }
 }
 
+async function listFuncionarios(_req, res) {
+  try {
+    const funcionarios = await userService.listFuncionarios();
+    return res.status(200).json(funcionarios);
+  } catch (error) {
+    console.error(
+      "Funcionario listing failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudo obtener los funcionarios" });
+  }
+}
+
 async function updateUser(req, res) {
   const { errors, data } = validateUpdateUser(req.params.id, req.body);
 
@@ -233,6 +248,7 @@ module.exports = {
   getUserMetrics,
   createUser,
   listUsers,
+  listFuncionarios,
   updateUser,
   resetPassword,
   changePassword,
