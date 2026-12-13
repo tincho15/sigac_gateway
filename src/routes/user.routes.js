@@ -25,6 +25,14 @@ router.get(
     userController.listUsers
 );
 
+//Listar funcionarios activos (solo id y nombre, para elegir uno en un formulario)
+router.get(
+    "/funcionarios",
+    authenticate,
+    authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+    userController.listFuncionarios
+);
+
 //Metricas: cantidad de solicitudes asignadas al usuario por estado (?fecha_desde=YYYY-MM-DD&fecha_hasta=YYYY-MM-DD opcionales)
 //Solo el administrador puede consultarlas
 router.get(
