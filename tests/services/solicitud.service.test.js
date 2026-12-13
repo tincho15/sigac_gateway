@@ -1,6 +1,8 @@
 jest.mock("../../src/repositories/solicitud.repository");
+jest.mock("../../src/repositories/expediente.repository");
 
 const solicitudRepository = require("../../src/repositories/solicitud.repository");
+const expedienteRepository = require("../../src/repositories/expediente.repository");
 const solicitudService = require("../../src/services/solicitud.service");
 const {
   TipoSolicitudNotFoundError,
@@ -109,14 +111,14 @@ describe("solicitud.service", () => {
     test("registra la solicitud Pendiente con los expedientes resueltos", async () => {
       solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 1 });
       solicitudRepository.findEstadoByNombre.mockResolvedValue({ id_estado: 4 });
-      solicitudRepository.findExpedientesByIds.mockResolvedValue([{ id_expediente: 5 }]);
+      expedienteRepository.findExpedientesByIds.mockResolvedValue([{ id_expediente: 5 }]);
       solicitudRepository.createSolicitud.mockResolvedValue({ id_solicitud: 9 });
 
       const result = await solicitudService.createSolicitud(data, 3);
 
       expect(solicitudRepository.findTipoById).toHaveBeenCalledWith(tx, 1);
       expect(solicitudRepository.findEstadoByNombre).toHaveBeenCalledWith(tx, "Pendiente");
-      expect(solicitudRepository.findExpedientesByIds).toHaveBeenCalledWith(tx, [5]);
+      expect(expedienteRepository.findExpedientesByIds).toHaveBeenCalledWith(tx, [5]);
       expect(solicitudRepository.createSolicitud).toHaveBeenCalledWith(tx, {
         origen: "Juzgado",
         observaciones: null,
@@ -148,26 +150,26 @@ describe("solicitud.service", () => {
     beforeEach(() => {
       solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 1 });
       solicitudRepository.findEstadoByNombre.mockResolvedValue({ id_estado: 1 });
-      solicitudRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([]);
-      solicitudRepository.createExpediente.mockResolvedValue({ id_expediente: 100 });
+      expedienteRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([]);
+      expedienteRepository.createExpediente.mockResolvedValue({ id_expediente: 100 });
     });
 
     const expedientesCreados = () =>
       solicitudRepository.createSolicitud.mock.calls[0][1].expedientes;
 
     test("falla si un expediente referenciado por id no existe", async () => {
-      solicitudRepository.findExpedientesByIds.mockResolvedValue([registrado(1)]);
+      expedienteRepository.findExpedientesByIds.mockResolvedValue([registrado(1)]);
 
       await expect(
         crear([{ id_expediente: 1 }, { id_expediente: 2 }])
       ).rejects.toThrow(new ExpedienteNotFoundError([2]));
-      expect(solicitudRepository.findExpedientesByIds).toHaveBeenCalledWith(tx, [1, 2]);
+      expect(expedienteRepository.findExpedientesByIds).toHaveBeenCalledWith(tx, [1, 2]);
       expect(solicitudRepository.createSolicitud).not.toHaveBeenCalled();
     });
 
     test("falla si el juzgado de un expediente no existe", async () => {
-      solicitudRepository.findJuzgadoIds.mockResolvedValue([1]);
+      expedienteRepository.findJuzgadoIds.mockResolvedValue([1]);
 
       await expect(
         crear([
@@ -176,19 +178,19 @@ describe("solicitud.service", () => {
           conDatos({ iue: "2-3/2024", id_juzgado: 7 }),
         ])
       ).rejects.toThrow(new JuzgadoNotFoundError([7]));
-      expect(solicitudRepository.findJuzgadoIds).toHaveBeenCalledWith(tx, [1, 7]);
+      expect(expedienteRepository.findJuzgadoIds).toHaveBeenCalledWith(tx, [1, 7]);
     });
 
     test("reutiliza el registrado con el mismo IUE si los datos coinciden y registra los nuevos", async () => {
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([
         registrado(10, { iue: "2-1/2024", ficha: "F-1" }),
       ]);
 
       await crear([conDatos({ iue: "2-1/2024", nro_archivo: "1/2020" }, "obs"), conDatos({ ficha: "F-2" })]);
 
-      expect(solicitudRepository.findExpedientesByIues).toHaveBeenCalledWith(tx, ["2-1/2024"]);
-      expect(solicitudRepository.createExpediente).toHaveBeenCalledTimes(1);
-      expect(solicitudRepository.createExpediente).toHaveBeenCalledWith(
+      expect(expedienteRepository.findExpedientesByIues).toHaveBeenCalledWith(tx, ["2-1/2024"]);
+      expect(expedienteRepository.createExpediente).toHaveBeenCalledTimes(1);
+      expect(expedienteRepository.createExpediente).toHaveBeenCalledWith(
         tx,
         conDatos({ ficha: "F-2" }).datos
       );
@@ -199,20 +201,28 @@ describe("solicitud.service", () => {
     });
 
     test("falla si el expediente con ese IUE esta registrado con otros datos", async () => {
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([
-        registrado(10, { iue: "2-1/2024", nro_archivo: "1/2020" }),
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([
+        registrado(10, {
+          iue: "2-1/2024",
+          nro_archivo: "1/2020",
+          juzgado: { numero: 1, nombre: "Civil 1" },
+        }),
       ]);
 
       await expect(
         crear([conDatos({ iue: "2-1/2024", nro_archivo: "2/2020", id_juzgado: 3 })])
       ).rejects.toThrow(
-        "expedientes[0]: el expediente con IUE 2-1/2024 ya esta registrado con otro valor en: id_juzgado, nro_archivo"
+        new ExpedienteInconsistenteError(
+          'expedientes[0]: el expediente con IUE 2-1/2024 ya está registrado en otro juzgado: Civil 1 (Nº 1); ' +
+            'y con el número de archivo "1/2020", no "2/2020". ' +
+            "Verifique el IUE, el juzgado elegido y el número de archivo."
+        )
       );
     });
 
     test("falla si el mismo expediente se indica por id y por IUE", async () => {
-      solicitudRepository.findExpedientesByIds.mockResolvedValue([registrado(10)]);
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([
+      expedienteRepository.findExpedientesByIds.mockResolvedValue([registrado(10)]);
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([
         registrado(10, { iue: "2-1/2024" }),
       ]);
 
@@ -388,12 +398,12 @@ describe("solicitud.service", () => {
       solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 2 });
       solicitudRepository.findExpedientesParaEdicion.mockResolvedValue([expedienteRegistrado()]);
       solicitudRepository.findDetalleById.mockResolvedValue({ id_solicitud: 1, detalle: true });
-      solicitudRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([]);
-      solicitudRepository.findExpedientesByIds.mockImplementation(async (_tx, ids) =>
+      expedienteRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([]);
+      expedienteRepository.findExpedientesByIds.mockImplementation(async (_tx, ids) =>
         ids.map((id_expediente) => ({ id_expediente }))
       );
-      solicitudRepository.createExpediente.mockResolvedValue({ id_expediente: 100 });
+      expedienteRepository.createExpediente.mockResolvedValue({ id_expediente: 100 });
     });
 
     const editar = (cambios, user = admin) =>
@@ -454,7 +464,7 @@ describe("solicitud.service", () => {
       await editar({ expedientes });
 
       expect(solicitudRepository.findExpedientesParaEdicion).not.toHaveBeenCalled();
-      expect(solicitudRepository.createExpediente).toHaveBeenCalledWith(tx, expedientes[1].datos);
+      expect(expedienteRepository.createExpediente).toHaveBeenCalledWith(tx, expedientes[1].datos);
       expect(solicitudRepository.replaceExpedientes).toHaveBeenCalledWith(tx, 1, [
         { id_expediente: 5, observaciones: "obs" },
         { id_expediente: 100, observaciones: null },
@@ -470,7 +480,7 @@ describe("solicitud.service", () => {
       });
 
       expect(solicitudRepository.findExpedientesParaEdicion).toHaveBeenCalledWith(tx, [5]);
-      expect(solicitudRepository.findJuzgadoIds).toHaveBeenCalledWith(tx, [1]);
+      expect(expedienteRepository.findJuzgadoIds).toHaveBeenCalledWith(tx, [1]);
       expect(solicitudRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, {
         ficha: "F-1",
         id_juzgado: 1,
@@ -486,11 +496,11 @@ describe("solicitud.service", () => {
       await expect(
         editar({ expedientes: [{ id_expediente: 5, cambios: { ficha: "F-1" } }] })
       ).rejects.toThrow(new ExpedienteNotFoundError([5]));
-      expect(solicitudRepository.findJuzgadoIds).not.toHaveBeenCalled();
+      expect(expedienteRepository.findJuzgadoIds).not.toHaveBeenCalled();
     });
 
     test("falla si el juzgado nuevo no existe", async () => {
-      solicitudRepository.findJuzgadoIds.mockResolvedValue([]);
+      expedienteRepository.findJuzgadoIds.mockResolvedValue([]);
 
       await expect(
         editar({ expedientes: [{ id_expediente: 5, cambios: { id_juzgado: 8 } }] })
@@ -529,14 +539,14 @@ describe("solicitud.service", () => {
     });
 
     test("falla si el IUE nuevo pertenece a otro expediente", async () => {
-      solicitudRepository.findExpedientesByIues.mockResolvedValue([{ id_expediente: 6 }]);
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([{ id_expediente: 6 }]);
 
       await expect(
         editar({ expedientes: [{ id_expediente: 5, cambios: { iue: "2-9/2024" } }] })
       ).rejects.toThrow(
         "expedientes[0]: el IUE 2-9/2024 ya pertenece a otro expediente"
       );
-      expect(solicitudRepository.findExpedientesByIues).toHaveBeenCalledWith(tx, ["2-9/2024"]);
+      expect(expedienteRepository.findExpedientesByIues).toHaveBeenCalledWith(tx, ["2-9/2024"]);
     });
 
     test("acepta un IUE nuevo que no esta registrado", async () => {
@@ -550,7 +560,7 @@ describe("solicitud.service", () => {
     test("no busca el IUE si no cambia", async () => {
       await editar({ expedientes: [{ id_expediente: 5, cambios: { iue: "2-1/2024" } }] });
 
-      expect(solicitudRepository.findExpedientesByIues).not.toHaveBeenCalled();
+      expect(expedienteRepository.findExpedientesByIues).not.toHaveBeenCalled();
       expect(solicitudRepository.updateExpediente).toHaveBeenCalled();
     });
   });

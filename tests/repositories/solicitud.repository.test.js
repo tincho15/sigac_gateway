@@ -3,7 +3,7 @@ jest.mock("../../src/config/prisma", () => require("../helpers/prisma.mock").cre
 const prisma = require("../../src/config/prisma");
 const { createPrismaMock, prismaError } = require("../helpers/prisma.mock");
 const solicitudRepository = require("../../src/repositories/solicitud.repository");
-const { ExpedienteInconsistenteError } = require("../../src/errors/solicitud.errors");
+const { ExpedienteInconsistenteError } = require("../../src/errors/expediente.errors");
 
 describe("solicitud.repository", () => {
   let tx;
@@ -126,20 +126,6 @@ describe("solicitud.repository", () => {
       ["findTipoById", "tipoSolicitud", "findUnique", [1], { where: { id_tipo: 1 } }],
       ["findEstadoByNombre", "estado", "findUnique", ["Pendiente"], { where: { nombre: "Pendiente" } }],
       ["findEstadoById", "estado", "findUnique", [2], { where: { id_estado: 2 } }],
-      [
-        "findExpedientesByIds",
-        "expediente",
-        "findMany",
-        [[1, 2]],
-        { where: { id_expediente: { in: [1, 2] } } },
-      ],
-      [
-        "findExpedientesByIues",
-        "expediente",
-        "findMany",
-        [["2-1/2024"]],
-        { where: { iue: { in: ["2-1/2024"] } } },
-      ],
     ])("%s", async (funcion, modelo, metodo, args, esperado) => {
       tx[modelo][metodo].mockResolvedValue("resultado");
 
@@ -158,15 +144,6 @@ describe("solicitud.repository", () => {
       expect(tx[modelo][metodo]).toHaveBeenCalledWith(expect.objectContaining({ where }));
     });
 
-    test("findJuzgadoIds devuelve solo los ids encontrados", async () => {
-      tx.juzgado.findMany.mockResolvedValue([{ id_juzgado: 1 }, { id_juzgado: 3 }]);
-
-      await expect(solicitudRepository.findJuzgadoIds(tx, [1, 2, 3])).resolves.toEqual([1, 3]);
-      expect(tx.juzgado.findMany).toHaveBeenCalledWith(
-        expect.objectContaining({ where: { id_juzgado: { in: [1, 2, 3] } } })
-      );
-    });
-
     test("findExpedientesParaEdicion incluye el juzgado de la ubicacion", async () => {
       await solicitudRepository.findExpedientesParaEdicion(tx, [5]);
 
@@ -174,31 +151,6 @@ describe("solicitud.repository", () => {
         where: { id_expediente: { in: [5] } },
         include: { ubicacion: { select: { id_juzgado: true } } },
       });
-    });
-  });
-
-  describe("createExpediente", () => {
-    test("registra el expediente", async () => {
-      tx.expediente.create.mockResolvedValue({ id_expediente: 1 });
-
-      await expect(solicitudRepository.createExpediente(tx, { iue: "2-1/2024" })).resolves.toEqual({
-        id_expediente: 1,
-      });
-      expect(tx.expediente.create).toHaveBeenCalledWith({ data: { iue: "2-1/2024" } });
-    });
-
-    test("un IUE registrado en simultaneo es una inconsistencia", async () => {
-      tx.expediente.create.mockRejectedValue(prismaError("P2002"));
-
-      await expect(
-        solicitudRepository.createExpediente(tx, { iue: "2-1/2024" })
-      ).rejects.toThrow(ExpedienteInconsistenteError);
-    });
-
-    test("propaga otros errores", async () => {
-      tx.expediente.create.mockRejectedValue(new Error("db"));
-
-      await expect(solicitudRepository.createExpediente(tx, {})).rejects.toThrow("db");
     });
   });
 
