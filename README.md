@@ -122,6 +122,7 @@ El seed precarga los juzgados y sus ubicaciones en el archivo desde `prisma/data
 - `PATCH /solicitudes/:id/estado`: cambia el estado de una solicitud. Recibe `{ "id_estado": <id> }`. Un `Administrador` puede cambiar cualquier solicitud; un `Funcionario`, solo las que tiene asignadas actualmente. Se puede pasar de cualquier estado a cualquier otro. Al pasar a `Finalizada` o `Cancelada` se registra `fecha_fin` en la solicitud; si despues se pasa a otro estado, `fecha_fin` vuelve a `null`. El cambio se hace en una transaccion: si falla, la solicitud conserva su estado anterior. Devuelve `200` con `id_solicitud`, `fecha_fin` y el nuevo `estado`; `400` si el id o `id_estado` no son enteros positivos o el estado no existe; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `500` con el mensaje "No se pudo actualizar el estado de la solicitud. Por favor, intente nuevamente". Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `GET /solicitudes/:id/testigos`: genera un testigo por cada expediente de la solicitud (el placeholder que ocupa su lugar mientras esta desarchivado). No guarda nada: devuelve los datos para que el frontend los muestre, permita corregirlos e imprima. Cada elemento de `testigos` tiene `expediente` (`id_expediente`, `iue`, `ficha`, `nro_archivo`), `juzgado` (`id_juzgado`, `numero`, `nombre`), `anio_archivo` (el año del `nro_archivo`, que tiene la forma `ordinal/año`, p. ej. `1/2016`; `null` si el expediente no tiene `nro_archivo` o no tiene esa forma), `ubicaciones` (todas las del juzgado del expediente para `anio_archivo`, cada una con `id_ubicacion`, `localizacion`, `sector`, `anio`, `materia` y `observaciones`; `materia` y `observaciones` indican que hay en esa ubicacion; `sector` es `Planta Baja`, `Piso 1`, `SubSuelo` o `Deposito Remates` segun el prefijo `PB`, `P1`, `SS` o `DR` de la localizacion, o `null` si no tiene uno; la lista queda vacia si no se conoce el año o el juzgado no tiene ubicaciones para ese año), `solicitud` (`id_solicitud`, `tipo`, `origen`, `fecha_inicio`), `generado_por` (`id_usuario`, `nombre`) y `fecha_generacion`. La solicitud debe estar `En Proceso`. Un `Administrador` puede generarlos para cualquier solicitud; un `Funcionario`, solo para las que tiene asignadas actualmente. Devuelve `200` con `{ status, testigos }`; `400` si el id no es un entero positivo; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `409` si la solicitud no esta `En Proceso`. Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `GET /juzgados`: devuelve el catalogo completo de juzgados con `id_juzgado`, `numero` y `nombre`, ordenado por nombre. Requiere autenticacion y rol `Administrador` o `Funcionario`.
+- `GET /transferencias`: lista las transferencias registradas, con filtros opcionales por juzgado y fecha. Ver [Listado de transferencias](#listado-de-transferencias).
 - `POST /transferencias/extraccion`: lee un relacionado de transferencia y devuelve un borrador para revisar. No guarda nada. Ver [Carga de transferencias](#carga-de-transferencias).
 - `POST /transferencias`: registra una transferencia ya revisada, con sus expedientes. Ver [Carga de transferencias](#carga-de-transferencias).
 
@@ -429,6 +430,26 @@ Los expedientes ya registrados se reutilizan en vez de duplicarse:
 - Sin IUE, por numero de archivo dentro del juzgado, si la ficha es la misma o falta en uno de los dos. `001/1997` y `1/1997` se consideran iguales. Si la ficha es otra, o hay varios posibles, se registra uno nuevo.
 
 Devuelve `201` con la transferencia; `400` si los datos son invalidos; `409` si contradicen un expediente registrado.
+
+## Listado de transferencias
+
+`GET /transferencias` devuelve las transferencias registradas, de la mas reciente a la mas antigua. Lo pueden usar el `Administrador` y el `Funcionario`: las transferencias no se asignan, asi que los dos ven todas. Requiere autenticacion.
+
+Parametros opcionales (query string), que se combinan entre si:
+
+| Parametro                    | Descripcion                                                                 |
+| ---------------------------- | --------------------------------------------------------------------------- |
+| `id_juzgado`                 | Solo las transferencias de ese juzgado                                      |
+| `fecha_desde`, `fecha_hasta` | Rango de la fecha de la transferencia (`YYYY-MM-DD`, inclusivo, hora de Uruguay) |
+| `page`, `limit`              | Paginacion. Por defecto `page=1` y `limit=10`; `limit` admite hasta 100     |
+
+Un parametro desconocido, repetido o vacio devuelve `400`: un nombre mal escrito no debe devolver el listado sin filtrar como si estuviera filtrado.
+
+Devuelve `200` con `total`, `page`, `limit`, `totalPages` y `transferencias`. Cada una tiene `id_transferencia`, `fecha`, `usuario_receptor`, `juzgado` (`id_juzgado`, `numero`, `nombre`), `registrada_por` (`id_usuario`, `nombre`) y `cantidad_expedientes`; no incluye la lista de expedientes, que puede tener cientos. Errores: `400` si un parametro es invalido y `500` si no se pudo consultar.
+
+```
+GET /transferencias?id_juzgado=286&fecha_desde=2026-11-01&fecha_hasta=2026-11-30&page=1&limit=20
+```
 
 ## Pendiente de validar con el equipo
 

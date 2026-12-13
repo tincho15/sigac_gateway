@@ -6,6 +6,7 @@ const { validateTransferencia } = require("../validators/transferencia.validator
 const { normalizeIue } = require("../validators/expediente.validator");
 const { JuzgadoNotFoundError } = require("../errors/expediente.errors");
 const { identificarJuzgado, sugerirJuzgados } = require("../utils/juzgados");
+const { toTransferenciaListItem } = require("../dtos/transferencia.dto");
 
 // Por debajo de esta confianza, un dato extraido se marca para que el usuario lo revise
 const UMBRAL_CONFIANZA = 0.8;
@@ -246,7 +247,26 @@ async function createTransferencia(data, id_usuario) {
   });
 }
 
+// Listado de transferencias registradas, con filtros y paginacion. Las ven el
+// administrador y el funcionario: las transferencias no se asignan a nadie.
+async function listTransferencias({ page, limit, filtros }) {
+  const { transferencias, total } = await transferenciaRepository.findAll({
+    page,
+    limit,
+    filtros,
+  });
+
+  return {
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    transferencias: transferencias.map(toTransferenciaListItem),
+  };
+}
+
 module.exports = {
   extraerTransferencia,
   createTransferencia,
+  listTransferencias,
 };
