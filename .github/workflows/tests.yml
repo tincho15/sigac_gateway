@@ -1,0 +1,76 @@
+name: Tests
+
+on:
+  pull_request:
+    branches: [develop, main]
+  push:
+    branches: [develop, main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests y coverage
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # diff-cover necesita la historia para comparar contra la rama base del PR
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          # Jest carga otplib (ESM) con require(esm): requiere Node 24.9 o superior
+          node-version: 24
+          cache: npm
+
+      - name: Instalar dependencias
+        run: npm ci
+
+      # Los tests mockean Prisma, pero algunos cargan el modulo real para armar el
+      # mock y eso instancia PrismaClient (no se conecta a la base)
+      - name: Generar cliente de Prisma
+        run: npx prisma generate
+
+      # Corre los tests y verifica el minimo de 80% en src/services, src/repositories
+      # y src/validators (jest.config.js)
+      - name: Tests con coverage
+        run: npm run test:coverage
+
+      - uses: actions/setup-python@v5
+        if: github.event_name == 'pull_request'
+        with:
+          python-version: "3.12"
+
+      - name: Instalar diff-cover
+        if: github.event_name == 'pull_request'
+        run: pip install diff-cover
+
+      # Exige 80% de coverage en las lineas de src que agrega o modifica el PR
+      - name: Coverage del codigo nuevo (minimo 80%)
+        if: github.event_name == 'pull_request'
+        run: >
+          diff-cover coverage/cobertura-coverage.xml
+          --compare-branch=origin/${{ github.base_ref }}
+          --fail-under=80
+          --markdown-report diff-coverage.md
+
+      - name: Publicar el reporte en el resumen del job
+        if: always() && github.event_name == 'pull_request'
+        run: |
+          if [ -f diff-coverage.md ]; then
+            cat diff-coverage.md >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Subir reporte de coverage
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: coverage
+          path: coverage/
+          if-no-files-found: ignore
