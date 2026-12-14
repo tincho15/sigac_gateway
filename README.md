@@ -24,7 +24,7 @@ Las capas de cada funcionalidad se ubican directamente en estas carpetas dentro 
 
 ## Requisitos
 
-- Node.js 20 o superior
+- Node.js 24.9 o superior (lo requieren los tests con Jest, ver [Tests](#tests))
 - PostgreSQL
 
 ## Configuracion
@@ -87,6 +87,39 @@ Para detener los servicios sin borrar los datos:
 
 ```sh
 docker compose down
+```
+
+## Tests
+
+Tests unitarios con Jest en `tests/`, uno por modulo de `src/services`,
+`src/repositories` y `src/validators`. Los servicios mockean los repositorios y los
+repositorios mockean el cliente de Prisma (`tests/helpers/prisma.mock.js`): no hace
+falta una base de datos, pero si el cliente de Prisma generado
+(`npm run prisma:generate`).
+
+Requieren Node.js 24.9 o superior: `otplib` (usado en `src/services/totp.service.js`)
+carga dependencias que solo se publican como ES Modules (`@noble/hashes`), y Jest 30
+solo puede hacer `require()` de ES Modules a partir de Node 24.9 (de ahi el flag
+`--experimental-vm-modules` en los scripts `test` y `test:coverage`). Con una version
+anterior los tests fallan con `ERR_REQUIRE_ESM`.
+
+```sh
+npm test                # corre los tests
+npm run test:coverage   # con reporte de coverage (HTML en coverage/lcov-report)
+```
+
+`npm run test:coverage` falla si el coverage de `src/services`, `src/repositories` o
+`src/validators` baja del 80%.
+
+En cada pull request a `develop` o `main`, GitHub Actions (`.github/workflows/tests.yml`)
+corre los tests y verifica con [diff-cover](https://github.com/Bachmann1234/diff_cover)
+que las lineas de `src` que agrega o modifica el PR tengan al menos 80% de coverage.
+El detalle queda en el resumen del job. Para verlo localmente (requiere Python):
+
+```sh
+pip install diff-cover
+npm run test:coverage
+diff-cover coverage/cobertura-coverage.xml --compare-branch=origin/develop --fail-under=80
 ```
 
 ## Base de datos
