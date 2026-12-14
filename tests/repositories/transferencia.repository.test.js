@@ -68,4 +68,55 @@ describe("transferencia.repository", () => {
       })
     );
   });
+
+  describe("listado", () => {
+    test.each([
+      [{}, {}],
+      [{ id_juzgado: 3 }, { id_juzgado: 3 }],
+      [{ desde: new Date(1) }, { fecha: { gte: new Date(1) } }],
+      [{ hastaExclusivo: new Date(2) }, { fecha: { lt: new Date(2) } }],
+      [
+        { id_juzgado: 3, desde: new Date(1), hastaExclusivo: new Date(2) },
+        { id_juzgado: 3, fecha: { gte: new Date(1), lt: new Date(2) } },
+      ],
+    ])("buildFiltrosWhere con %p", (filtros, where) => {
+      expect(transferenciaRepository.buildFiltrosWhere(filtros)).toEqual(where);
+    });
+
+    test("buildFiltrosWhere sin filtros no filtra", () => {
+      expect(transferenciaRepository.buildFiltrosWhere()).toEqual({});
+    });
+
+    test("findAll pagina de la mas reciente a la mas antigua y cuenta el total", async () => {
+      prisma.transferencia.findMany.mockResolvedValue([{ id_transferencia: 1 }]);
+      prisma.transferencia.count.mockResolvedValue(21);
+
+      const result = await transferenciaRepository.findAll({
+        page: 3,
+        limit: 5,
+        filtros: { id_juzgado: 3 },
+      });
+
+      expect(result).toEqual({ transferencias: [{ id_transferencia: 1 }], total: 21 });
+      expect(prisma.transferencia.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where: { id_juzgado: 3 },
+          orderBy: [{ fecha: "desc" }, { id_transferencia: "desc" }],
+          skip: 10,
+          take: 5,
+          select: expect.objectContaining({ _count: { select: { expedientes: true } } }),
+        })
+      );
+      expect(prisma.transferencia.count).toHaveBeenCalledWith({ where: { id_juzgado: 3 } });
+    });
+
+    test("findAll sin argumentos usa los filtros vacios", async () => {
+      prisma.transferencia.findMany.mockResolvedValue([]);
+      prisma.transferencia.count.mockResolvedValue(0);
+
+      await transferenciaRepository.findAll();
+
+      expect(prisma.transferencia.count).toHaveBeenCalledWith({ where: {} });
+    });
+  });
 });

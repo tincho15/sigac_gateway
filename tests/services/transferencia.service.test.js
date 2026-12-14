@@ -252,4 +252,44 @@ describe("transferencia.service", () => {
       );
     });
   });
+
+  describe("listTransferencias", () => {
+    test("devuelve la pagina pedida con el total y el formato del listado", async () => {
+      const fecha = new Date("2026-11-30T03:00:00Z");
+      transferenciaRepository.findAll.mockResolvedValue({
+        total: 21,
+        transferencias: [
+          {
+            id_transferencia: 4,
+            fecha,
+            usuario_receptor: "Ana",
+            juzgado: { id_juzgado: 3, numero: "3", nombre: "Familia 1 T" },
+            usuario: { id_usuario: 2, nombre: "Admin" },
+            _count: { expedientes: 4 },
+          },
+        ],
+      });
+      const filtros = { id_juzgado: 3, desde: null, hastaExclusivo: null };
+
+      const result = await transferenciaService.listTransferencias({ page: 2, limit: 10, filtros });
+
+      expect(transferenciaRepository.findAll).toHaveBeenCalledWith({ page: 2, limit: 10, filtros });
+      expect(result).toEqual({
+        total: 21,
+        page: 2,
+        limit: 10,
+        totalPages: 3,
+        transferencias: [
+          {
+            id_transferencia: 4,
+            fecha,
+            usuario_receptor: "Ana",
+            juzgado: { id_juzgado: 3, numero: "3", nombre: "Familia 1 T" },
+            registrada_por: { id_usuario: 2, nombre: "Admin" },
+            cantidad_expedientes: 4,
+          },
+        ],
+      });
+    });
+  });
 });
