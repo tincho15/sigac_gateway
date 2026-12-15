@@ -14,8 +14,18 @@ const ESTADOS = {
 // Estados que cierran la solicitud: al pasar a uno de ellos se registra fecha_fin
 const ESTADOS_FINALES = [ESTADOS.FINALIZADA, ESTADOS.CANCELADA];
 
+// Acciones que se registran en el historial de una solicitud (historial_solicitud)
+const ACCIONES_HISTORIAL = {
+    CREACION: "Creación",
+    CAMBIO_ESTADO: "Cambio de estado",
+    ASIGNACION: "Asignación",
+    REASIGNACION: "Reasignación",
+    MODIFICACION: "Modificación",
+};
+
 module.exports = {
     ROLES,
     ESTADOS,
     ESTADOS_FINALES,
+    ACCIONES_HISTORIAL,
 };

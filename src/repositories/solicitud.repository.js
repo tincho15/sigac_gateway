@@ -132,18 +132,23 @@ async function findEstadoByNombre(tx, nombre) {
   return tx.estado.findUnique({ where: { nombre } });
 }
 
-// Datos para decidir si el usuario puede editar la solicitud: estado actual y
-// asignacion vigente (sin fecha_fin)
+// Datos para decidir si el usuario puede editar la solicitud (estado actual y
+// asignacion vigente, sin fecha_fin) y para saber que cambio (historial)
 async function findSolicitudParaEdicion(tx, id_solicitud) {
   return tx.solicitud.findUnique({
     where: { id_solicitud },
     select: {
       id_solicitud: true,
+      id_tipo: true,
+      origen: true,
+      observaciones: true,
       estado: { select: { nombre: true } },
       asignaciones: {
         where: { fecha_fin: null },
         select: { id_asignado: true },
       },
+      // Para saber si cambiaron los expedientes vinculados (historial)
+      solicitudesExpedientes: { select: { id_expediente: true, observaciones: true } },
     },
   });
 }
@@ -197,10 +202,11 @@ async function replaceExpedientes(tx, id_solicitud, expedientes) {
   }
 }
 
+// Incluye el estado actual, para registrar el cambio en el historial
 async function findSolicitudById(tx, id_solicitud) {
   return tx.solicitud.findUnique({
     where: { id_solicitud },
-    select: { id_solicitud: true },
+    select: { id_solicitud: true, estado: { select: { id_estado: true, nombre: true } } },
   });
 }
 

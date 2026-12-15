@@ -1,8 +1,10 @@
 jest.mock("../../src/repositories/solicitud.repository");
 jest.mock("../../src/repositories/expediente.repository");
+jest.mock("../../src/repositories/historial.repository");
 
 const solicitudRepository = require("../../src/repositories/solicitud.repository");
 const expedienteRepository = require("../../src/repositories/expediente.repository");
+const historialRepository = require("../../src/repositories/historial.repository");
 const solicitudService = require("../../src/services/solicitud.service");
 const {
   TipoSolicitudNotFoundError,
@@ -129,6 +131,31 @@ describe("solicitud.service", () => {
       });
       expect(result).toEqual({ id_solicitud: 9 });
     });
+
+    test("registra la creacion en el historial con el usuario que la creo", async () => {
+      solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 1 });
+      solicitudRepository.findEstadoByNombre.mockResolvedValue({ id_estado: 4, nombre: "Pendiente" });
+      expedienteRepository.findExpedientesByIds.mockResolvedValue([{ id_expediente: 5 }]);
+      solicitudRepository.createSolicitud.mockResolvedValue({ id_solicitud: 9 });
+
+      await solicitudService.createSolicitud(data, 3);
+
+      expect(historialRepository.createHistorial).toHaveBeenCalledWith(tx, {
+        id_solicitud: 9,
+        id_usuario: 3,
+        accion: "Creación",
+        detalle: "Solicitud creada en estado Pendiente con 1 expediente",
+      });
+    });
+
+    test("no registra la creacion si falla", async () => {
+      solicitudRepository.findTipoById.mockResolvedValue(null);
+
+      await expect(solicitudService.createSolicitud(data, 1)).rejects.toThrow(
+        TipoSolicitudNotFoundError
+      );
+      expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+    });
   });
 
   describe("createSolicitud: resolucion de expedientes", () => {
@@ -153,6 +180,7 @@ describe("solicitud.service", () => {
       expedienteRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
       expedienteRepository.findExpedientesByIues.mockResolvedValue([]);
       expedienteRepository.createExpediente.mockResolvedValue({ id_expediente: 100 });
+      solicitudRepository.createSolicitud.mockResolvedValue({ id_solicitud: 9 });
     });
 
     const expedientesCreados = () =>
@@ -238,7 +266,10 @@ describe("solicitud.service", () => {
 
   describe("updateEstado", () => {
     beforeEach(() => {
-      solicitudRepository.findSolicitudById.mockResolvedValue({ id_solicitud: 1 });
+      solicitudRepository.findSolicitudById.mockResolvedValue({
+        id_solicitud: 1,
+        estado: { id_estado: 1, nombre: "Pendiente" },
+      });
       solicitudRepository.updateEstado.mockImplementation(async (_tx, id, data) => ({
         id_solicitud: id,
         ...data,
@@ -301,6 +332,38 @@ describe("solicitud.service", () => {
       });
 
       expect(solicitud.fecha_fin).toBeInstanceOf(Date);
+    });
+
+    test("registra el cambio de estado en el historial con el usuario que lo hizo", async () => {
+      solicitudRepository.findAsignadoVigente.mockResolvedValue({ id_asignado: 2 });
+      solicitudRepository.findEstadoById.mockResolvedValue({ id_estado: 2, nombre: "En Proceso" });
+
+      await solicitudService.updateEstado({ id_solicitud: 1, id_estado: 2, user: funcionario });
+
+      expect(historialRepository.createHistorial).toHaveBeenCalledWith(tx, {
+        id_solicitud: 1,
+        id_usuario: 2,
+        accion: "Cambio de estado",
+        detalle: "Pendiente → En Proceso",
+      });
+    });
+
+    test("pasar al mismo estado no se registra en el historial", async () => {
+      solicitudRepository.findEstadoById.mockResolvedValue({ id_estado: 1, nombre: "Pendiente" });
+
+      await solicitudService.updateEstado({ id_solicitud: 1, id_estado: 1, user: admin });
+
+      expect(solicitudRepository.updateEstado).toHaveBeenCalled();
+      expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+    });
+
+    test("no registra nada en el historial si el estado no existe", async () => {
+      solicitudRepository.findEstadoById.mockResolvedValue(null);
+
+      await expect(
+        solicitudService.updateEstado({ id_solicitud: 1, id_estado: 99, user: admin })
+      ).rejects.toThrow(EstadoInvalidoError);
+      expect(historialRepository.createHistorial).not.toHaveBeenCalled();
     });
   });
 
@@ -380,8 +443,12 @@ describe("solicitud.service", () => {
   describe("updateSolicitud", () => {
     const abierta = {
       id_solicitud: 1,
+      id_tipo: 1,
+      origen: "Juzgado",
+      observaciones: null,
       estado: { nombre: "En Proceso" },
       asignaciones: [{ id_asignado: 2 }],
+      solicitudesExpedientes: [{ id_expediente: 5, observaciones: "obs" }],
     };
     const expedienteRegistrado = (datos = {}) => ({
       id_expediente: 5,
@@ -562,6 +629,92 @@ describe("solicitud.service", () => {
 
       expect(expedienteRepository.findExpedientesByIues).not.toHaveBeenCalled();
       expect(solicitudRepository.updateExpediente).toHaveBeenCalled();
+    });
+
+    describe("historial", () => {
+      const detalleRegistrado = () => historialRepository.createHistorial.mock.calls[0][1];
+
+      test("registra los campos que cambiaron, con el usuario que edito", async () => {
+        await editar({ origen: "Nuevo", id_tipo: 2 }, funcionario);
+
+        expect(historialRepository.createHistorial).toHaveBeenCalledWith(tx, {
+          id_solicitud: 1,
+          id_usuario: 2,
+          accion: "Modificación",
+          detalle: "Se modificó: tipo y origen",
+        });
+      });
+
+      test("un campo enviado con su mismo valor no cuenta como cambio", async () => {
+        await editar({ origen: "Juzgado", observaciones: "Nueva" });
+
+        expect(detalleRegistrado().detalle).toBe("Se modificó: observaciones");
+      });
+
+      test("guardar con los mismos valores no se registra", async () => {
+        await editar({ origen: "Juzgado", id_tipo: 1, observaciones: null });
+
+        expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+      });
+
+      test("la misma lista de expedientes, con las mismas observaciones, no se registra", async () => {
+        await editar({ expedientes: [{ id_expediente: 5, observaciones: "obs", cambios: {} }] });
+
+        expect(solicitudRepository.replaceExpedientes).toHaveBeenCalled();
+        expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+      });
+
+      test.each([
+        ["cambia la observacion de un expediente", [{ id_expediente: 5, observaciones: "otra" }]],
+        [
+          "se agrega un expediente",
+          [
+            { id_expediente: 5, observaciones: "obs" },
+            { datos: { iue: "2-2/2024", id_juzgado: 1 }, observaciones: null },
+          ],
+        ],
+        ["se cambia un expediente por otro", [{ id_expediente: 6, observaciones: null }]],
+      ])("registra expedientes si %s", async (_, expedientes) => {
+        await editar({ expedientes });
+
+        expect(detalleRegistrado().detalle).toBe("Se modificó: expedientes");
+      });
+
+      test("registra expedientes si se corrige un dato de un expediente", async () => {
+        await editar({
+          expedientes: [{ id_expediente: 5, observaciones: "obs", cambios: { ficha: "F-1" } }],
+        });
+
+        expect(detalleRegistrado().detalle).toBe("Se modificó: expedientes");
+      });
+
+      test("corregir un dato con su mismo valor no cuenta como cambio", async () => {
+        await editar({
+          expedientes: [{ id_expediente: 5, observaciones: "obs", cambios: { iue: "2-1/2024" } }],
+        });
+
+        expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+      });
+
+      test("lista todos los campos modificados en un orden fijo", async () => {
+        await editar({
+          expedientes: [{ id_expediente: 5, observaciones: "otra" }],
+          observaciones: "o",
+          origen: "x",
+          id_tipo: 2,
+        });
+
+        expect(detalleRegistrado().detalle).toBe(
+          "Se modificó: tipo, origen, observaciones y expedientes"
+        );
+      });
+
+      test("no registra nada si la edicion falla", async () => {
+        solicitudRepository.findTipoById.mockResolvedValue(null);
+
+        await expect(editar({ id_tipo: 99 })).rejects.toThrow(TipoSolicitudNotFoundError);
+        expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+      });
     });
   });
 

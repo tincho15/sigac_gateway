@@ -15,6 +15,7 @@ const MODELOS = [
   "ubicacion",
   "transferencia",
   "transferenciaExpediente",
+  "historialSolicitud",
 ];
 
 const METODOS = [
