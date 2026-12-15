@@ -32,8 +32,29 @@ const {
 //
 //   422: el archivo no se pudo procesar, con { "detail": "motivo" }
 
-const RUTA_EXTRACCION = "/extracciones/transferencia";
+//
+// Solicitudes de archivo y desarchivo:
+//   POST {PDF_EXTRACTOR_URL}/extracciones/solicitud
+//   multipart/form-data, campo "archivos": un PDF, un ODT o hasta 10 fotos
+//
+//   200 OK:
+//   {
+//     "metodo": "odt" | "texto" | "ocr",
+//     "documento": "reintegro" | "transferencia" | "desarchivo" | "pedido_sala" | null,
+//     "juzgado": {...}, "departamento": {...}, "fecha": {...}, "observaciones": {...},
+//     "expedientes": [
+//       { "iue": {...}, "ficha": {...}, "nro_archivo": {...}, "juzgado": {...},
+//         "observaciones": {...} }
+//     ],
+//     "advertencias": ["..."]
+//   }
+//   juzgado de cada expediente: solo si el documento lo indica por fila.
+
+const RUTA_TRANSFERENCIA = "/extracciones/transferencia";
+const RUTA_SOLICITUD = "/extracciones/solicitud";
 const TIMEOUT_MS_DEFAULT = 60_000;
+// El OCR de cada foto lleva varios segundos: el tiempo maximo crece con la cantidad
+const FOTOS_POR_TIMEOUT = 3;
 const CAMPOS_CABECERA = [
   "juzgado",
   "departamento",
@@ -42,6 +63,8 @@ const CAMPOS_CABECERA = [
   "observaciones",
 ];
 const CAMPOS_EXPEDIENTE = ["iue", "ficha", "nro_archivo", "observaciones"];
+const CAMPOS_CABECERA_SOLICITUD = ["juzgado", "departamento", "fecha", "observaciones"];
+const CAMPOS_EXPEDIENTE_SOLICITUD = [...CAMPOS_EXPEDIENTE, "juzgado"];
 
 function isPlainObject(value) {
   return value !== null && typeof value === "object" && !Array.isArray(value);
@@ -78,20 +101,41 @@ function readCampos(objeto, campos) {
 
 // Valida el formato de la respuesta. No confia en el extractor: si algo no
 // respeta el contrato, la respuesta entera se descarta
-function parseRespuesta(body) {
+function parseRespuesta(
+  body,
+  camposCabecera = CAMPOS_CABECERA,
+  camposExpediente = CAMPOS_EXPEDIENTE
+) {
   if (!isPlainObject(body) || !Array.isArray(body.expedientes)) {
     throw new ExtractorRespuestaInvalidaError();
   }
 
   return {
     metodo: typeof body.metodo === "string" ? body.metodo : null,
-    ...readCampos(body, CAMPOS_CABECERA),
+    ...readCampos(body, camposCabecera),
     expedientes: body.expedientes.map((item) => {
       if (!isPlainObject(item)) {
         throw new ExtractorRespuestaInvalidaError();
       }
-      return readCampos(item, CAMPOS_EXPEDIENTE);
+      return readCampos(item, camposExpediente);
     }),
+  };
+}
+
+function parseRespuestaSolicitud(body) {
+  const respuesta = parseRespuesta(
+    body,
+    CAMPOS_CABECERA_SOLICITUD,
+    CAMPOS_EXPEDIENTE_SOLICITUD
+  );
+  const advertencias = body.advertencias ?? [];
+  if (!Array.isArray(advertencias) || advertencias.some((a) => typeof a !== "string")) {
+    throw new ExtractorRespuestaInvalidaError();
+  }
+  return {
+    ...respuesta,
+    documento: typeof body.documento === "string" ? body.documento : null,
+    advertencias,
   };
 }
 
@@ -125,6 +169,15 @@ const RESPUESTA_MOCK = {
   ],
 };
 
+// Igual que RESPUESTA_MOCK, para una solicitud
+const RESPUESTA_MOCK_SOLICITUD = {
+  metodo: "ocr",
+  documento: "reintegro",
+  juzgado: { valor: "Trib.Apel. Civil 1 T", confianza: 0.95 },
+  expedientes: RESPUESTA_MOCK.expedientes,
+  advertencias: [],
+};
+
 /**
  * Envia el archivo al extractor y devuelve los datos leidos, con el formato del
  * contrato ya verificado.
@@ -137,19 +190,44 @@ async function extraerTransferencia({ buffer, nombre, tipo }) {
     return parseRespuesta(RESPUESTA_MOCK);
   }
 
+  const form = new FormData();
+  form.append("archivo", new Blob([buffer], { type: tipo }), nombre || "transferencia");
+  return parseRespuesta(await enviar(RUTA_TRANSFERENCIA, form));
+}
+
+/**
+ * Envia los archivos de una solicitud (un PDF, un ODT o varias fotos) al extractor y
+ * devuelve los datos leidos, con el formato del contrato ya verificado.
+ *
+ * @param {Array<{ buffer: Buffer, nombre: string, tipo: string }>} archivos
+ */
+async function extraerSolicitud(archivos) {
+  if (process.env.PDF_EXTRACTOR_MOCK === "true") {
+    return parseRespuestaSolicitud(RESPUESTA_MOCK_SOLICITUD);
+  }
+
+  const form = new FormData();
+  for (const { buffer, nombre, tipo } of archivos) {
+    form.append("archivos", new Blob([buffer], { type: tipo }), nombre || "solicitud");
+  }
+  const esperas = Math.ceil(archivos.length / FOTOS_POR_TIMEOUT);
+  return parseRespuestaSolicitud(await enviar(RUTA_SOLICITUD, form, esperas));
+}
+
+// Envia el formulario y devuelve el cuerpo de la respuesta. El tiempo maximo es el
+// configurado multiplicado por esperas
+async function enviar(ruta, form, esperas = 1) {
   const baseUrl = process.env.PDF_EXTRACTOR_URL;
   if (!baseUrl) {
     console.error("PDF_EXTRACTOR_URL no esta configurada");
     throw new ExtractorNoDisponibleError();
   }
-  const timeoutMs = Number(process.env.PDF_EXTRACTOR_TIMEOUT_MS) || TIMEOUT_MS_DEFAULT;
-
-  const form = new FormData();
-  form.append("archivo", new Blob([buffer], { type: tipo }), nombre || "transferencia");
+  const timeoutMs =
+    (Number(process.env.PDF_EXTRACTOR_TIMEOUT_MS) || TIMEOUT_MS_DEFAULT) * esperas;
 
   let response;
   try {
-    response = await fetch(new URL(RUTA_EXTRACCION, baseUrl), {
+    response = await fetch(new URL(ruta, baseUrl), {
       method: "POST",
       body: form,
       headers: { "X-Internal-Token": process.env.EXTRACTOR_TOKEN ?? "" },
@@ -179,7 +257,12 @@ async function extraerTransferencia({ buffer, nombre, tipo }) {
     throw new ExtractorRespuestaInvalidaError();
   }
 
-  return parseRespuesta(body);
+  return body;
 }
 
-module.exports = { extraerTransferencia, parseRespuesta };
+module.exports = {
+  extraerTransferencia,
+  extraerSolicitud,
+  parseRespuesta,
+  parseRespuestaSolicitud,
+};

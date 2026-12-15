@@ -3,6 +3,7 @@ const solicitudController = require("../controllers/solicitud.controller");
 const asignacionController = require("../controllers/asignacion.controller");
 const { authenticate } = require("../middlewares/auth.middleware");
 const { authorizeRoles } = require("../middlewares/role.middleware");
+const { uploadSolicitud } = require("../middlewares/upload.middleware");
 const { ROLES } = require("../utils/constants");
 
 const router = express.Router();
@@ -22,6 +23,17 @@ router.get(
   authenticate,
   authorizeRoles(ROLES.ADMINISTRADOR),
   solicitudController.getMetricasPorEstado
+);
+
+// Leer el documento de una solicitud (multipart, campo "archivos": un PDF, un ODT o las
+// fotos del formulario) y obtener un borrador para revisar. No guarda nada: el borrador
+// se confirma con POST /solicitudes. uploadSolicitud va despues de autenticar
+router.post(
+  "/extraccion",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR),
+  uploadSolicitud,
+  solicitudController.extraerSolicitud
 );
 
 // Registrar una solicitud con sus expedientes (formulario)

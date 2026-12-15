@@ -28,6 +28,39 @@ const SOLICITUD_FIELDS = new Set([
   "expedientes",
 ]);
 
+// El documento solo se indica al crear la solicitud: despues no cambia
+const SOLICITUD_CREACION_FIELDS = new Set([...SOLICITUD_FIELDS, "documento"]);
+const DOCUMENTO_FIELDS = new Set(["tipo_documento", "datos_extraidos", "confianza_ocr"]);
+const TIPO_DOCUMENTO_MAX_LENGTH = 50;
+const CONFIANZA_OCR_MAX_LENGTH = 20;
+const DATOS_EXTRAIDOS_MAX_LENGTH = 100_000;
+
+// Documento del que se leyeron los datos, como lo devuelve POST /solicitudes/extraccion.
+// Devuelve undefined si no se envio (solicitud cargada a mano)
+function validateDocumento(documento, errors) {
+  if (documento === undefined || documento === null) {
+    return undefined;
+  }
+  if (!isPlainObject(documento)) {
+    errors.push("documento debe ser un objeto");
+    return undefined;
+  }
+
+  checkUnknownFields(documento, DOCUMENTO_FIELDS, "documento: ", errors);
+  const errorCount = errors.length;
+  const leer = (campo, maximo) =>
+    readOptionalString(documento[campo], `documento.${campo}`, maximo, errors);
+  const data = {
+    tipo_documento: leer("tipo_documento", TIPO_DOCUMENTO_MAX_LENGTH),
+    datos_extraidos: leer("datos_extraidos", DATOS_EXTRAIDOS_MAX_LENGTH),
+    confianza_ocr: leer("confianza_ocr", CONFIANZA_OCR_MAX_LENGTH),
+  };
+  if (data.tipo_documento === null && errors.length === errorCount) {
+    errors.push("documento.tipo_documento es obligatorio");
+  }
+  return data;
+}
+
 /**
  * Valida y normaliza los datos de negocio de una solicitud.
  *
@@ -37,7 +70,8 @@ const SOLICITUD_FIELDS = new Set([
  * @returns {{ errors: string[], data: {
  *   id_tipo: number, origen: string, observaciones: string|null,
  *   expedientes: Array<{ id_expediente: number, observaciones: string|null }
- *     | { datos: object, observaciones: string|null }>
+ *     | { datos: object, observaciones: string|null }>,
+ *   documento?: { tipo_documento: string, datos_extraidos: string|null, confianza_ocr: string|null }
  * } }}
  */
 function validateSolicitud(body) {
@@ -48,7 +82,7 @@ function validateSolicitud(body) {
     return { errors, data: null };
   }
 
-  checkUnknownFields(body, SOLICITUD_FIELDS, "", errors);
+  checkUnknownFields(body, SOLICITUD_CREACION_FIELDS, "", errors);
 
   if (!isPositiveInt(body.id_tipo)) {
     errors.push("id_tipo es obligatorio y debe ser un entero positivo");
@@ -71,6 +105,10 @@ function validateSolicitud(body) {
     ),
     expedientes: validateExpedientes(body.expedientes, errors, LIMITE_EXPEDIENTES),
   };
+  const documento = validateDocumento(body.documento, errors);
+  if (documento !== undefined) {
+    data.documento = documento;
+  }
 
   return { errors, data };
 }

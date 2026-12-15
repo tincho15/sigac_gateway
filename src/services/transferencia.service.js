@@ -3,42 +3,10 @@ const expedienteRepository = require("../repositories/expediente.repository");
 const pdfExtractor = require("./pdf-extractor.client");
 const { resolveExpedientes, analizarExpedientes } = require("./expediente.service");
 const { validateTransferencia } = require("../validators/transferencia.validator");
-const { normalizeIue } = require("../validators/expediente.validator");
 const { JuzgadoNotFoundError } = require("../errors/expediente.errors");
 const { identificarJuzgado, sugerirJuzgados } = require("../utils/juzgados");
+const { iueParaBorrador, advertirConfianza, sinVacios } = require("../utils/borrador");
 const { toTransferenciaListItem } = require("../dtos/transferencia.dto");
-
-// Por debajo de esta confianza, un dato extraido se marca para que el usuario lo revise
-const UMBRAL_CONFIANZA = 0.8;
-
-// Si el IUE extraido es valido, su forma canonica; si no, el texto tal cual, para
-// que el usuario vea lo que se leyo y lo corrija. Devuelve { iue, valido }
-function iueParaBorrador(valor) {
-  if (valor === null) {
-    return { iue: null, valido: false };
-  }
-  const errores = [];
-  const normalizado = normalizeIue(valor, "iue", errores);
-  return errores.length === 0
-    ? { iue: normalizado, valido: true }
-    : { iue: valor, valido: false };
-}
-
-// Advertencias por los campos leidos con baja confianza
-function advertirConfianza(campos, prefijo, advertencias) {
-  for (const [nombre, { valor, confianza }] of Object.entries(campos)) {
-    if (valor !== null && confianza !== null && confianza < UMBRAL_CONFIANZA) {
-      advertencias.push(
-        `${prefijo}${nombre}: lectura dudosa (confianza ${Math.round(confianza * 100)}%), verifíquela`
-      );
-    }
-  }
-}
-
-// Solo los campos con valor: el borrador tiene la forma que acepta POST /transferencias
-function sinVacios(objeto) {
-  return Object.fromEntries(Object.entries(objeto).filter(([, valor]) => valor !== null));
-}
 
 /**
  * Lee un relacionado de transferencia (PDF u ODS) con el extractor y arma un borrador

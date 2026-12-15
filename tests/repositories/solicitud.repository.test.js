@@ -232,6 +232,31 @@ describe("solicitud.repository", () => {
     });
   });
 
+  test("createSolicitud guarda el documento con el usuario que la creo", async () => {
+    tx.solicitud.create.mockResolvedValue({ id_solicitud: 9 });
+    const documento = { tipo_documento: "Oficio", datos_extraidos: "{}", confianza_ocr: null };
+
+    await solicitudRepository.createSolicitud(tx, {
+      id_tipo: 1,
+      id_usuario: 3,
+      expedientes: [],
+      documento,
+    });
+
+    expect(tx.solicitud.create.mock.calls[0][0].data.documentos).toEqual({
+      create: { ...documento, id_usuario: 3 },
+    });
+  });
+
+  test("findTipoByNombre busca por el nombre del tipo", async () => {
+    tx.tipoSolicitud.findUnique.mockResolvedValue({ id_tipo: 2 });
+
+    await expect(solicitudRepository.findTipoByNombre(tx, "Desarchivo")).resolves.toEqual({
+      id_tipo: 2,
+    });
+    expect(tx.tipoSolicitud.findUnique).toHaveBeenCalledWith({ where: { nombre: "Desarchivo" } });
+  });
+
   test.each(["findDetalleById", "findParaTestigos"])(
     "%s busca la solicitud por id sin exponer contraseñas",
     async (funcion) => {

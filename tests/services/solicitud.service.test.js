@@ -132,6 +132,18 @@ describe("solicitud.service", () => {
       expect(result).toEqual({ id_solicitud: 9 });
     });
 
+    test("guarda el documento del que se leyeron los datos", async () => {
+      solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 1 });
+      solicitudRepository.findEstadoByNombre.mockResolvedValue({ id_estado: 4 });
+      expedienteRepository.findExpedientesByIds.mockResolvedValue([{ id_expediente: 5 }]);
+      solicitudRepository.createSolicitud.mockResolvedValue({ id_solicitud: 9 });
+      const documento = { tipo_documento: "Oficio" };
+
+      await solicitudService.createSolicitud({ ...data, documento }, 3);
+
+      expect(solicitudRepository.createSolicitud.mock.calls[0][1].documento).toBe(documento);
+    });
+
     test("registra la creacion en el historial con el usuario que la creo", async () => {
       solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 1 });
       solicitudRepository.findEstadoByNombre.mockResolvedValue({ id_estado: 4, nombre: "Pendiente" });

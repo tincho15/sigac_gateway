@@ -1,4 +1,7 @@
 const solicitudService = require("../services/solicitud.service");
+const solicitudExtraccionService = require("../services/solicitud-extraccion.service");
+const { validateExtraccion } = require("../validators/transferencia.validator");
+const { statusDeErrorDeExtraccion } = require("../utils/extraccion");
 const {
   validateSolicitud,
   validateUpdateEstado,
@@ -26,6 +29,42 @@ const {
   SolicitudAccessDeniedError,
   SolicitudNoEnProcesoError,
 } = require("../errors/solicitud.errors");
+
+// Lee el documento de una solicitud (ya recibido y verificado por uploadSolicitud) y
+// devuelve un borrador para revisar. No guarda nada: se confirma con createSolicitud
+async function extraerSolicitud(req, res) {
+  const { errors, data } = validateExtraccion(req.body);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const resultado = await solicitudExtraccionService.extraerSolicitud({
+      archivos: req.files.map((file) => ({
+        buffer: file.buffer,
+        nombre: file.originalname,
+        tipo: file.mimetype,
+      })),
+      id_juzgado: data.id_juzgado,
+    });
+    return res.status(200).json(resultado);
+  } catch (error) {
+    const status = statusDeErrorDeExtraccion(error);
+    if (status !== null) {
+      return res.status(status).json({ status: "error", message: error.message });
+    }
+
+    // Nunca se loguea el contenido del archivo
+    console.error(
+      "Solicitud extraction failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudo procesar el archivo" });
+  }
+}
 
 // Alta desde el formulario: la registra el usuario autenticado
 async function createSolicitud(req, res) {
@@ -289,6 +328,7 @@ async function generarTestigos(req, res) {
 }
 
 module.exports = {
+  extraerSolicitud,
   generarTestigos,
   createSolicitud,
   listSolicitudes,

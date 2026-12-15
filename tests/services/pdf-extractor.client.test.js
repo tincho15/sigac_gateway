@@ -158,6 +158,85 @@ describe("pdf-extractor.client", () => {
       }
     );
 
+    describe("extraerSolicitud", () => {
+      const foto = { buffer: Buffer.from("f"), nombre: "f.jpg", tipo: "image/jpeg" };
+      const solicitud = {
+        metodo: "ocr",
+        documento: "reintegro",
+        juzgado: campo("Civil 1 T"),
+        expedientes: [{ iue: campo("2-1/2024"), juzgado: campo("Civil 2 T") }],
+        advertencias: ["hoja 2: ilegible"],
+      };
+
+      test("envia todas las fotos y devuelve la respuesta validada", async () => {
+        responde(200, solicitud);
+
+        const result = await pdfExtractor.extraerSolicitud([foto, { ...foto, nombre: "" }]);
+
+        const [url, opciones] = global.fetch.mock.calls[0];
+        expect(String(url)).toBe("http://extractor:8000/extracciones/solicitud");
+        expect(opciones.body.getAll("archivos").map((f) => f.name)).toEqual([
+          "f.jpg",
+          "solicitud",
+        ]);
+        expect(result).toEqual({
+          metodo: "ocr",
+          documento: "reintegro",
+          juzgado: campo("Civil 1 T"),
+          departamento: VACIO,
+          fecha: VACIO,
+          observaciones: VACIO,
+          expedientes: [
+            {
+              iue: campo("2-1/2024"),
+              ficha: VACIO,
+              nro_archivo: VACIO,
+              observaciones: VACIO,
+              juzgado: campo("Civil 2 T"),
+            },
+          ],
+          advertencias: ["hoja 2: ilegible"],
+        });
+      });
+
+      test("el tiempo maximo crece con la cantidad de fotos", async () => {
+        process.env.PDF_EXTRACTOR_TIMEOUT_MS = "1000";
+        const timeout = jest.spyOn(AbortSignal, "timeout");
+        responde(200, solicitud);
+
+        await pdfExtractor.extraerSolicitud([foto]);
+        await pdfExtractor.extraerSolicitud(Array(10).fill(foto));
+
+        expect(timeout.mock.calls).toEqual([[1000], [4000]]);
+      });
+
+      test("sin documento ni advertencias usa null y una lista vacia", async () => {
+        responde(200, { expedientes: [] });
+
+        await expect(pdfExtractor.extraerSolicitud([foto])).resolves.toMatchObject({
+          documento: null,
+          advertencias: [],
+        });
+      });
+
+      test.each([["x"], [[1]]])("rechaza advertencias invalidas: %p", async (advertencias) => {
+        responde(200, { expedientes: [], advertencias });
+
+        await expect(pdfExtractor.extraerSolicitud([foto])).rejects.toThrow(
+          ExtractorRespuestaInvalidaError
+        );
+      });
+
+      test("con PDF_EXTRACTOR_MOCK no llama al extractor", async () => {
+        process.env.PDF_EXTRACTOR_MOCK = "true";
+
+        const result = await pdfExtractor.extraerSolicitud([foto]);
+
+        expect(global.fetch).not.toHaveBeenCalled();
+        expect(result.documento).toBe("reintegro");
+      });
+    });
+
     test("un 422 informa el motivo del extractor", async () => {
       responde(422, { detail: "PDF protegido" });
 
