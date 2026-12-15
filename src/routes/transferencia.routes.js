@@ -7,7 +7,16 @@ const { ROLES } = require("../utils/constants");
 
 const router = express.Router();
 
-// Ambos pasos los pueden hacer el administrador y el funcionario
+// Listado de transferencias registradas (filtros opcionales: id_juzgado, fecha_desde,
+// fecha_hasta, page, limit). Lo ven el administrador y el funcionario
+router.get(
+  "/",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  transferenciaController.listTransferencias
+);
+
+// Ambos pasos de la carga los pueden hacer el administrador y el funcionario
 
 // Paso 1: subir el PDF u ODS (multipart, campo "archivo") y obtener un borrador para
 // revisar. No guarda nada. uploadRelacionado va despues de autenticar: no se recibe el

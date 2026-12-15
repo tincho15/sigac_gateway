@@ -2,6 +2,7 @@ const transferenciaService = require("../services/transferencia.service");
 const {
   validateTransferencia,
   validateExtraccion,
+  validateListTransferencias,
 } = require("../validators/transferencia.validator");
 const { toTransferenciaResponse } = require("../dtos/transferencia.dto");
 const {
@@ -94,7 +95,34 @@ async function createTransferencia(req, res) {
   }
 }
 
+// Listado de transferencias registradas, con filtros opcionales por juzgado y fecha
+async function listTransferencias(req, res) {
+  const { errors, data } = validateListTransferencias(req.query);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const resultado = await transferenciaService.listTransferencias(data);
+
+    return res.status(200).set("Cache-Control", "no-store").json({
+      status: "success",
+      ...resultado,
+    });
+  } catch (error) {
+    console.error(
+      "Transferencia listing failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    return res
+      .status(500)
+      .json({ status: "error", message: "No se pudieron obtener las transferencias" });
+  }
+}
+
 module.exports = {
   extraerTransferencia,
   createTransferencia,
+  listTransferencias,
 };

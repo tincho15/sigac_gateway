@@ -23,4 +23,19 @@ function toTransferenciaResponse(transferencia) {
   };
 }
 
-module.exports = { toTransferenciaResponse };
+// Una transferencia en el listado: sin sus expedientes (pueden ser cientos), solo cuantos son
+function toTransferenciaListItem(transferencia) {
+  return {
+    id_transferencia: transferencia.id_transferencia,
+    fecha: transferencia.fecha,
+    usuario_receptor: transferencia.usuario_receptor,
+    juzgado: transferencia.juzgado,
+    registrada_por: {
+      id_usuario: transferencia.usuario.id_usuario,
+      nombre: transferencia.usuario.nombre,
+    },
+    cantidad_expedientes: transferencia._count.expedientes,
+  };
+}
+
+module.exports = { toTransferenciaResponse, toTransferenciaListItem };

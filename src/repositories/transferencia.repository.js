@@ -51,7 +51,55 @@ async function countExpedientesPorTransferencia(tx, ids) {
   }));
 }
 
+// Campos que se exponen en el listado
+const LIST_SELECT = {
+  id_transferencia: true,
+  fecha: true,
+  usuario_receptor: true,
+  juzgado: { select: { id_juzgado: true, numero: true, nombre: true } },
+  usuario: { select: { id_usuario: true, nombre: true } },
+  _count: { select: { expedientes: true } },
+};
+
+// Condiciones de Prisma para los filtros del listado (ver validateListTransferencias)
+function buildFiltrosWhere(filtros = {}) {
+  const where = {};
+
+  if (filtros.id_juzgado) {
+    where.id_juzgado = filtros.id_juzgado;
+  }
+  if (filtros.desde || filtros.hastaExclusivo) {
+    where.fecha = {
+      ...(filtros.desde && { gte: filtros.desde }),
+      ...(filtros.hastaExclusivo && { lt: filtros.hastaExclusivo }),
+    };
+  }
+
+  return where;
+}
+
+// Una pagina de transferencias, de la mas nueva a la mas vieja, y el total que cumple
+// los filtros
+async function findAll({ page, limit, filtros } = {}) {
+  const where = buildFiltrosWhere(filtros);
+
+  const [transferencias, total] = await Promise.all([
+    prisma.transferencia.findMany({
+      where,
+      select: LIST_SELECT,
+      orderBy: [{ fecha: "desc" }, { id_transferencia: "desc" }],
+      skip: (page - 1) * limit,
+      take: limit,
+    }),
+    prisma.transferencia.count({ where }),
+  ]);
+
+  return { transferencias, total };
+}
+
 module.exports = {
+  findAll,
+  buildFiltrosWhere,
   runInTransaction,
   countExpedientesPorTransferencia,
   createTransferencia,

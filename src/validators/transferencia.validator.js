@@ -1,7 +1,8 @@
 // Validacion de formato de una transferencia. No accede a la base: la existencia
 // del juzgado y de los expedientes la verifica transferencia.service.
 
-const { readFechaDia } = require("../utils/fechas");
+const { readFechaDia, readRangoFechas } = require("../utils/fechas");
+const { readIdParam, checkQueryParams, readPaginacion } = require("./query.validator");
 const {
   OBSERVACIONES_MAX_LENGTH,
   isPlainObject,
@@ -137,4 +138,37 @@ function validateExtraccion(body) {
   return { errors, data: { id_juzgado } };
 }
 
-module.exports = { validateTransferencia, validateExtraccion };
+// Parametros aceptados por el listado de transferencias (GET /transferencias)
+const LIST_QUERY_FIELDS = new Set(["page", "limit", "id_juzgado", "fecha_desde", "fecha_hasta"]);
+
+/**
+ * Valida la paginacion y los filtros del listado de transferencias. Los filtros son
+ * opcionales y se combinan: una transferencia aparece si cumple todos los enviados.
+ *
+ * - id_juzgado: juzgado que transfiere
+ * - fecha_desde / fecha_hasta: rango de la fecha de la transferencia (YYYY-MM-DD,
+ *   inclusivo, en hora de Uruguay)
+ *
+ * Un parametro desconocido, repetido o vacio devuelve error.
+ */
+function validateListTransferencias(query) {
+  const errors = [];
+  const params = query ?? {};
+
+  if (!checkQueryParams(params, LIST_QUERY_FIELDS, errors)) {
+    return { errors, data: null };
+  }
+
+  const { page, limit } = readPaginacion(params, errors);
+  const { desde, hastaExclusivo } = readRangoFechas(params, errors);
+
+  const filtros = {
+    id_juzgado: readIdParam(params.id_juzgado, "id_juzgado", errors),
+    desde,
+    hastaExclusivo,
+  };
+
+  return { errors, data: { page, limit, filtros } };
+}
+
+module.exports = { validateTransferencia, validateExtraccion, validateListTransferencias };

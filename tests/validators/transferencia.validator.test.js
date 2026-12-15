@@ -1,6 +1,7 @@
 const {
   validateTransferencia,
   validateExtraccion,
+  validateListTransferencias,
 } = require("../../src/validators/transferencia.validator");
 
 describe("transferencia.validator", () => {
@@ -134,6 +135,58 @@ describe("transferencia.validator", () => {
       expect(validateExtraccion({ id_juzgado }).errors).toEqual([
         "id_juzgado debe ser un entero positivo",
       ]);
+    });
+  });
+
+  describe("validateListTransferencias", () => {
+    test("sin parametros: primera pagina de 10 y sin filtros", () => {
+      expect(validateListTransferencias({})).toEqual({
+        errors: [],
+        data: { page: 1, limit: 10, filtros: { id_juzgado: null, desde: null, hastaExclusivo: null } },
+      });
+      expect(validateListTransferencias(undefined).errors).toEqual([]);
+    });
+
+    test("lee el juzgado, el rango de fechas (en hora de Uruguay) y la paginacion", () => {
+      const { errors, data } = validateListTransferencias({
+        id_juzgado: "286",
+        fecha_desde: "2026-11-01",
+        fecha_hasta: "2026-11-30",
+        page: "2",
+        limit: "20",
+      });
+
+      expect(errors).toEqual([]);
+      expect(data).toEqual({
+        page: 2,
+        limit: 20,
+        filtros: {
+          id_juzgado: 286,
+          desde: new Date("2026-11-01T00:00:00-03:00"),
+          hastaExclusivo: new Date("2026-12-01T00:00:00-03:00"),
+        },
+      });
+    });
+
+    test.each([
+      [{ juzgado: "1" }, "Parametros no permitidos: juzgado"],
+      [{ id_juzgado: "" }, "id_juzgado debe ser un entero positivo"],
+      [{ id_juzgado: "abc" }, "id_juzgado debe ser un entero positivo"],
+      [{ fecha_desde: "" }, "fecha_desde debe ser una fecha valida con formato YYYY-MM-DD"],
+      [
+        { fecha_desde: "2026-12-02", fecha_hasta: "2026-12-01" },
+        "fecha_desde no puede ser posterior a fecha_hasta",
+      ],
+      [{ limit: "101" }, "limit admite hasta 100"],
+    ])("%p es invalido", (query, error) => {
+      expect(validateListTransferencias(query).errors).toEqual([error]);
+    });
+
+    test("un parametro repetido corta la validacion", () => {
+      expect(validateListTransferencias({ id_juzgado: ["1", "2"] })).toEqual({
+        errors: ["Parametros repetidos: id_juzgado"],
+        data: null,
+      });
     });
   });
 });

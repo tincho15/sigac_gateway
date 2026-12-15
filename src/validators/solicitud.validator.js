@@ -2,6 +2,7 @@
 // la existencia de tipos, juzgados y expedientes la verifica solicitud.service.
 
 const { readRangoFechas } = require("../utils/fechas");
+const { readIdParam, checkQueryParams, readPaginacion } = require("./query.validator");
 
 const {
   INT4_MAX,
@@ -249,23 +250,7 @@ const LIST_QUERY_FIELDS = new Set([
   "iue",
   "nro_archivo",
 ]);
-const LIST_MAX_LIMIT = 100;
 const MAX_ESTADOS_FILTRO = 10;
-
-// Entero positivo recibido como texto (los parametros de la URL siempre son texto)
-function readIdParam(value, field, errors) {
-  if (value === undefined) {
-    return null;
-  }
-
-  const numero = Number(value);
-  if (typeof value !== "string" || !/^[1-9]\d*$/.test(value) || numero > INT4_MAX) {
-    errors.push(`${field} debe ser un entero positivo`);
-    return null;
-  }
-
-  return numero;
-}
 
 // id_estado admite varios estados: separados por coma (?id_estado=1,2) o
 // repitiendo el parametro (?id_estado=1&id_estado=2)
@@ -313,25 +298,12 @@ function validateListSolicitudes(query) {
   const errors = [];
   const params = query ?? {};
 
-  const unknownParams = Object.keys(params).filter((key) => !LIST_QUERY_FIELDS.has(key));
-  if (unknownParams.length > 0) {
-    errors.push(`Parametros no permitidos: ${unknownParams.join(", ")}`);
-  }
-
   // Salvo id_estado, cada parametro se envia una sola vez
-  const repetidos = Object.keys(params).filter(
-    (key) => key !== "id_estado" && LIST_QUERY_FIELDS.has(key) && Array.isArray(params[key])
-  );
-  if (repetidos.length > 0) {
-    errors.push(`Parametros repetidos: ${repetidos.join(", ")}`);
+  if (!checkQueryParams(params, LIST_QUERY_FIELDS, errors, { repetibles: ["id_estado"] })) {
     return { errors, data: null };
   }
 
-  const page = params.page === undefined ? 1 : readIdParam(params.page, "page", errors);
-  const limit = params.limit === undefined ? 10 : readIdParam(params.limit, "limit", errors);
-  if (limit !== null && limit > LIST_MAX_LIMIT) {
-    errors.push(`limit admite hasta ${LIST_MAX_LIMIT}`);
-  }
+  const { page, limit } = readPaginacion(params, errors);
 
   const { desde, hastaExclusivo } = readRangoFechas(params, errors);
 
