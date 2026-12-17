@@ -10,12 +10,7 @@ const {
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
 } = require("../errors/expediente.errors");
-const {
-  ExtractorNoDisponibleError,
-  ExtractorTimeoutError,
-  ExtractorRespuestaInvalidaError,
-  ArchivoNoProcesableError,
-} = require("../errors/transferencia.errors");
+const { statusDeErrorDeExtraccion } = require("../utils/extraccion");
 
 // Paso 1: lee el PDF u ODS (ya recibido y verificado por uploadRelacionado) y devuelve
 // un borrador para revisar. No guarda nada
@@ -35,20 +30,9 @@ async function extraerTransferencia(req, res) {
     });
     return res.status(200).json(resultado);
   } catch (error) {
-    if (error instanceof JuzgadoNotFoundError) {
-      return res.status(400).json({ status: "error", message: error.message });
-    }
-    if (error instanceof ArchivoNoProcesableError) {
-      return res.status(422).json({ status: "error", message: error.message });
-    }
-    if (error instanceof ExtractorRespuestaInvalidaError) {
-      return res.status(502).json({ status: "error", message: error.message });
-    }
-    if (error instanceof ExtractorNoDisponibleError) {
-      return res.status(503).json({ status: "error", message: error.message });
-    }
-    if (error instanceof ExtractorTimeoutError) {
-      return res.status(504).json({ status: "error", message: error.message });
+    const status = statusDeErrorDeExtraccion(error);
+    if (status !== null) {
+      return res.status(status).json({ status: "error", message: error.message });
     }
 
     // Nunca se loguea el contenido del archivo

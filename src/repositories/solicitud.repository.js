@@ -128,6 +128,10 @@ async function findTipoById(tx, id_tipo) {
   return tx.tipoSolicitud.findUnique({ where: { id_tipo } });
 }
 
+async function findTipoByNombre(tx, nombre) {
+  return tx.tipoSolicitud.findUnique({ where: { nombre } });
+}
+
 async function findEstadoByNombre(tx, nombre) {
   return tx.estado.findUnique({ where: { nombre } });
 }
@@ -237,7 +241,8 @@ async function updateEstado(tx, id_solicitud, { id_estado, fecha_fin }) {
 }
 
 // Crea la solicitud junto con su vínculo a cada expediente (solicitud_expediente).
-async function createSolicitud(tx, { expedientes, ...solicitud }) {
+// documento (opcional): el archivo del que se leyeron los datos
+async function createSolicitud(tx, { expedientes, documento, ...solicitud }) {
   return tx.solicitud.create({
     data: {
       ...solicitud,
@@ -247,6 +252,9 @@ async function createSolicitud(tx, { expedientes, ...solicitud }) {
           observaciones,
         })),
       },
+      ...(documento && {
+        documentos: { create: { ...documento, id_usuario: solicitud.id_usuario } },
+      }),
     },
     include: solicitudInclude,
   });
@@ -398,6 +406,7 @@ module.exports = {
   findUbicacionesPorJuzgadoYAnio,
   runInTransaction,
   findTipoById,
+  findTipoByNombre,
   findEstadoByNombre,
   createSolicitud,
   findSolicitudParaEdicion,

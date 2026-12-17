@@ -21,6 +21,45 @@ describe("solicitud.validator", () => {
       ...overrides,
     });
 
+    describe("documento", () => {
+      const validar = (documento) => validateSolicitud(valida({ documento }));
+
+      test("es opcional", () => {
+        expect(validar(undefined).data).not.toHaveProperty("documento");
+        expect(validar(null)).toMatchObject({ errors: [] });
+      });
+
+      test("normaliza sus campos", () => {
+        const { errors, data } = validar({ tipo_documento: " Oficio ", datos_extraidos: "{}" });
+
+        expect(errors).toEqual([]);
+        expect(data.documento).toEqual({
+          tipo_documento: "Oficio",
+          datos_extraidos: "{}",
+          confianza_ocr: null,
+        });
+      });
+
+      test.each([
+        ["x", "documento debe ser un objeto"],
+        [{}, "documento.tipo_documento es obligatorio"],
+        [{ tipo_documento: "x".repeat(51) }, "documento.tipo_documento admite hasta 50 caracteres"],
+        [{ tipo_documento: "x", id: 1 }, "documento: Campos no permitidos: id"],
+        [
+          { tipo_documento: "x", confianza_ocr: 0.9 },
+          "documento.confianza_ocr debe ser una cadena de texto",
+        ],
+      ])("rechaza %p", (documento, error) => {
+        expect(validar(documento).errors).toEqual([error]);
+      });
+
+      test("no se puede cambiar al editar", () => {
+        const { errors } = validateUpdateSolicitud("1", { documento: { tipo_documento: "x" } });
+
+        expect(errors).toContain("Campos no permitidos: documento");
+      });
+    });
+
     test("normaliza la solicitud y sus expedientes", () => {
       const { errors, data } = validateSolicitud(
         valida({

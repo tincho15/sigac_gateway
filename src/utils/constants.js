@@ -3,6 +3,13 @@ const ROLES = {
     FUNCIONARIO: "Funcionario",
 };
 
+// Nombres de la tabla tipo_solicitud (precargados en prisma/seed.js)
+const TIPOS_SOLICITUD = {
+    ARCHIVO: "Archivo",
+    DESARCHIVO: "Desarchivo",
+    DESARCHIVO_INTERNO: "Desarchivo interno",
+};
+
 // Nombres de la tabla estado (precargados en prisma/seed.js)
 const ESTADOS = {
     PENDIENTE: "Pendiente",
@@ -25,6 +32,7 @@ const ACCIONES_HISTORIAL = {
 
 module.exports = {
     ROLES,
+    TIPOS_SOLICITUD,
     ESTADOS,
     ESTADOS_FINALES,
     ACCIONES_HISTORIAL,

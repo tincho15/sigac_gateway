@@ -150,6 +150,7 @@ El seed precarga los juzgados y sus ubicaciones en el archivo desde `prisma/data
 - `GET /users/:id/metricas`: devuelve la cantidad de solicitudes asignadas actualmente al usuario (una `asignacion` sin `fecha_fin` con su `id_asignado`) agrupadas por el estado de la solicitud. Acepta un rango de fechas opcional con los mismos parametros, formato y criterio que las metricas generales de solicitudes: `fecha_desde` y `fecha_hasta` con formato `YYYY-MM-DD` (p. ej. `?fecha_desde=2026-12-01&fecha_hasta=2026-12-31`). Ambos extremos son opcionales e inclusivos, se aplican sobre la fecha de creacion de la solicitud (`fecha_inicio`) y los dias se interpretan en hora de Uruguay (UTC-3). Sin fechas, cuenta todas las solicitudes asignadas al usuario. Cualquier otro parametro devuelve `400`. La respuesta incluye todos los estados del catalogo, tambien los que no tienen solicitudes: `{ status, id_usuario, fecha_desde, fecha_hasta, total, solicitudes: [{ id_estado, nombre, cantidad }] }`. Devuelve `200` con las metricas, `400` si el id no es un entero positivo, alguna fecha es invalida, `fecha_desde` es posterior a `fecha_hasta` o se envia un parametro desconocido, `403` si el usuario no es `Administrador` y `404` si el usuario no existe. Requiere autenticacion y rol `Administrador`.
 - `GET /solicitudes`: lista las solicitudes, de la mas reciente a la mas antigua. Un `Administrador` ve todas; cualquier otro usuario, solo las que tiene asignadas actualmente. Pagina con `page` (por defecto `1`) y `limit` (por defecto `10`, maximo `100`) y acepta filtros opcionales que se combinan entre si (la solicitud debe cumplir todos): `id_solicitud` (numero exacto), `id_estado` (uno o varios, separados por coma o repitiendo el parametro: `?id_estado=1,2`), `fecha_desde` y `fecha_hasta` (rango de `fecha_inicio`, formato `YYYY-MM-DD`, ambos inclusivos y en hora de Uruguay), y `id_juzgado`, `iue` y `nro_archivo`, que buscan solicitudes que contengan un expediente que cumpla todos los enviados (p. ej. `?id_juzgado=3&nro_archivo=A-77`; como el numero de archivo se repite entre juzgados, sin `id_juzgado` busca en todos). El `iue` se normaliza igual que en el alta y `nro_archivo` no distingue mayusculas. Responde `200` con `total`, `page`, `limit`, `totalPages` y `solicitudes` (lista vacia si no hay coincidencias); `400` con `errors` si algun parametro es invalido, se repite (salvo `id_estado`), se envia vacio o es desconocido, o si `fecha_desde` es posterior a `fecha_hasta`; y `500` si falla la consulta. Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `POST /solicitudes`: registra una solicitud y sus expedientes desde el formulario. Ver [Registro de solicitudes](#registro-de-solicitudes).
+- `POST /solicitudes/extraccion`: lee el documento de una solicitud (ODT, PDF o fotos) y devuelve un borrador para revisar. No guarda nada. Ver [Solicitudes desde un documento](#solicitudes-desde-un-documento).
 - `GET /solicitudes/:id`: devuelve el detalle de una solicitud: datos generales (incluidas `fecha_inicio` y `fecha_fin`), `tipo`, `estado`, `usuario`, `email` de origen, la `asignacion` vigente (asignado y asignador), los `expedientes` vinculados (con juzgado y ubicacion), los `documentos` y el `historial` (del mas reciente al mas antiguo; ver [Historial de solicitudes](#historial-de-solicitudes)). Un `Administrador` puede ver cualquier solicitud; cualquier otro usuario solo las que tiene asignadas actualmente (una `asignacion` sin `fecha_fin` con su `id_asignado`). Devuelve `200` con el detalle, `400` si el id no es un entero positivo, `403` si el usuario no tiene permiso y `404` si la solicitud no existe. Requiere autenticacion.
 - `PATCH /solicitudes/:id`: modifica los datos de una solicitud: `id_tipo`, `origen`, `observaciones` y/o `expedientes`. Debe enviarse al menos un campo y solo cambian los enviados (`observaciones: null` las borra). El estado no se modifica aca (ver `PATCH /solicitudes/:id/estado`). Si se envia `expedientes`, es la lista completa de la solicitud: los vinculados que no esten se desvinculan y las observaciones de cada vinculo se reemplazan por las enviadas. Cada expediente es `{ id_expediente, observaciones?, iue?, ficha?, nro_archivo?, id_juzgado? }` para uno ya registrado (los datos enviados se corrigen en el expediente, por lo que el cambio se ve en todas las solicitudes que lo incluyan; `null` borra un identificador) o `{ iue?, ficha?, nro_archivo?, id_juzgado, observaciones? }` para agregar uno por sus datos, igual que en el alta. Un `Administrador` puede modificar cualquier solicitud; un `Funcionario`, solo las que tiene asignadas actualmente. Las solicitudes `Finalizada` o `Cancelada` no se pueden modificar. El cambio se hace en una transaccion: si falla, la solicitud conserva sus datos originales. Devuelve `200` con el detalle actualizado (mismo formato que `GET /solicitudes/:id`); `400` si los datos son invalidos o el tipo, juzgado o expediente indicado no existe; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; `409` si la solicitud esta finalizada o cancelada, o si los datos de un expediente contradicen otro ya registrado (p. ej. un IUE que ya pertenece a otro expediente); y `500` con el mensaje "No se pudieron guardar los cambios. Por favor, intente nuevamente". Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `PATCH /solicitudes/:id/estado`: cambia el estado de una solicitud. Recibe `{ "id_estado": <id> }`. Un `Administrador` puede cambiar cualquier solicitud; un `Funcionario`, solo las que tiene asignadas actualmente. Se puede pasar de cualquier estado a cualquier otro. Al pasar a `Finalizada` o `Cancelada` se registra `fecha_fin` en la solicitud; si despues se pasa a otro estado, `fecha_fin` vuelve a `null`. El cambio se hace en una transaccion: si falla, la solicitud conserva su estado anterior. Devuelve `200` con `id_solicitud`, `fecha_fin` y el nuevo `estado`; `400` si el id o `id_estado` no son enteros positivos o el estado no existe; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `500` con el mensaje "No se pudo actualizar el estado de la solicitud. Por favor, intente nuevamente". Requiere autenticacion y rol `Administrador` o `Funcionario`.
@@ -434,6 +435,7 @@ Las solicitudes creadas automaticamente (sin `id_usuario`) no registran su creac
 | `origen`         | Obligatorio. Hasta 50 caracteres: quien pide la solicitud (p. ej. `Juzgado 3`)           |
 | `observaciones`  | Opcional. Hasta 2000 caracteres                                                          |
 | `expedientes`    | Obligatorio. Entre 1 y 100 expedientes, sin repetir                                      |
+| `documento`      | Opcional. El que devuelve `POST /solicitudes/extraccion`, si se cargo desde un archivo   |
 
 Cada expediente se indica de una de dos formas:
 
@@ -447,6 +449,41 @@ La solicitud queda en estado `Pendiente`, sin asignaciones, con `fecha_inicio` e
 - `201`: la solicitud creada, con `fecha_inicio`, `fecha_fin`, `id_usuario` del usuario autenticado, `tipo`, `estado`, `pendiente_asignacion: true` y la lista de `expedientes`.
 - `400`: datos invalidos (`errors` con todos los problemas encontrados) o un tipo, juzgado o expediente inexistente (`message`).
 - `409`: un expediente contradice los datos de uno registrado, o el mismo expediente aparece por id y por IUE.
+
+## Solicitudes desde un documento
+
+Una solicitud se puede cargar a partir del documento que la pide, en dos pasos. Ambos requieren autenticacion y rol `Administrador`. Los datos los lee la API Python `sigac_extractor` (variables `PDF_EXTRACTOR_*` y `EXTRACTOR_TOKEN`).
+
+| Documento                                                   | Formato           | Tipo propuesto       |
+| ----------------------------------------------------------- | ----------------- | -------------------- |
+| Formulario de reintegro o de transferencia de archivalias   | Fotos o PDF       | `Archivo`            |
+| Oficio o formulario de desarchivo                           | ODT, fotos o PDF  | `Desarchivo`         |
+| Reporte Pedido a Sala                                       | PDF               | `Desarchivo interno` |
+
+### 1. `POST /solicitudes/extraccion`
+
+`multipart/form-data` con:
+
+- `archivos`: un PDF, un ODT, o hasta 10 fotos JPG o PNG (una por hoja del formulario), de hasta 10 MB cada uno. El formato se reconoce por su contenido.
+- `id_juzgado` (opcional): el juzgado elegido por el usuario, si el de la cabecera no se pudo identificar. No cambia el de los expedientes que tienen el suyo (Reporte Pedido a Sala).
+
+Devuelve `200` con:
+
+- `borrador`: los datos con la forma de `POST /solicitudes`. Los expedientes ya registrados (por IUE o, sin IUE, por numero de archivo en su juzgado) van por `id_expediente`, para no duplicarlos.
+- `documento`: se reenvia tal cual en `POST /solicitudes`.
+- `errores`: lo que impediria confirmar el borrador tal como esta.
+- `advertencias`: lo que conviene revisar (lecturas dudosas, expedientes nuevos o que podrian estar repetidos, hojas sin listado).
+- `juzgados`: cada juzgado que nombra el documento (`texto`, `cantidad_expedientes`), con su `id_juzgado` si coincide exactamente con uno registrado o hasta 5 `sugeridos`. Nunca se elige uno parecido sin que lo confirme el usuario.
+- `expedientes`: en el orden del borrador, lo que se leyo de cada uno, su `confianza` (0 a 1) y su `id_expediente` si ya esta registrado.
+- `metodo` (`odt`, `texto` u `ocr`), `fecha_extraida`, `juzgado_extraido` y `departamento_extraido`.
+
+Caratula, fojas, caja, materia, secuencial y numero de pedido a sala no se guardan. Una lectura de OCR puede tener un digito equivocado sin que se note: el borrador siempre se debe comparar con el original.
+
+Errores: `400` sin archivos, con varios que no son todos fotos o con un `id_juzgado` invalido o inexistente; `413` si un archivo supera el tamaño; `415` si el formato no se admite; `422` si no se pudo leer; `502`, `503` o `504` si falla el extractor. El tiempo maximo es `PDF_EXTRACTOR_TIMEOUT_MS` por cada 3 fotos.
+
+### 2. `POST /solicitudes`
+
+Recibe el `borrador` corregido y `documento` (ver [Registro de solicitudes](#registro-de-solicitudes)). En la misma transaccion se guarda una fila en `documento` con el tipo, los datos tal como se leyeron y la confianza promedio del OCR, que se ve en el detalle de la solicitud. El archivo original no se conserva, y como `documento` lo reenvia el cliente, sirve como referencia y no como prueba.
 
 ## Carga de transferencias
 

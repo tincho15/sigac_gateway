@@ -72,6 +72,7 @@ async function createSolicitud(data, id_usuario) {
       id_tipo: data.id_tipo,
       id_estado: pendiente.id_estado,
       expedientes,
+      ...(data.documento && { documento: data.documento }),
     });
 
     await historialService.registrarCreacion(tx, {
