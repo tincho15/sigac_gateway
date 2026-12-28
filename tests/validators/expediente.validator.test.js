@@ -18,6 +18,12 @@ describe("validateUpdateExpediente", () => {
     });
   });
 
+  test("guarda el numero de archivo sin espacios junto a la barra", () => {
+    expect(validateUpdateExpediente("5", { nro_archivo: " 5 / 1999 " }).data.cambios).toEqual({
+      nro_archivo: "5/1999",
+    });
+  });
+
   test("solo devuelve los campos enviados", () => {
     expect(validateUpdateExpediente("5", { ficha: "F-1" }).data.cambios).toEqual({ ficha: "F-1" });
   });

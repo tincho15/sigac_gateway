@@ -1,13 +1,17 @@
+jest.mock("../../src/config/prisma", () => ({ prisma: true }));
 jest.mock("../../src/repositories/expediente.repository");
 jest.mock("../../src/repositories/historial.repository");
 
+const prisma = require("../../src/config/prisma");
 const expedienteRepository = require("../../src/repositories/expediente.repository");
 const historialRepository = require("../../src/repositories/historial.repository");
 const {
   updateExpediente,
   findMissing,
+  camposInconsistentes,
   resolveExpedientes,
   analizarExpedientes,
+  listExpedientes,
 } = require("../../src/services/expediente.service");
 const {
   JuzgadoNotFoundError,
@@ -29,6 +33,32 @@ const registrado = (id_expediente, valores = {}) => ({
   id_juzgado: 1,
   juzgado,
   ...valores,
+});
+
+describe("listExpedientes", () => {
+  test("devuelve la pagina con el total y solo los campos expuestos", async () => {
+    const expediente = {
+      id_expediente: 9,
+      iue: "2-1/2024",
+      ficha: null,
+      nro_archivo: "1/2024",
+      juzgado: { id_juzgado: 1, ...juzgado },
+    };
+    expedienteRepository.findAll.mockResolvedValue({
+      expedientes: [{ ...expediente, otro: "x" }],
+      total: 21,
+    });
+    const params = { page: 2, limit: 10, filtros: { iue: "2-1" } };
+
+    await expect(listExpedientes(params)).resolves.toEqual({
+      total: 21,
+      page: 2,
+      limit: 10,
+      totalPages: 3,
+      expedientes: [expediente],
+    });
+    expect(expedienteRepository.findAll).toHaveBeenCalledWith(prisma, params);
+  });
 });
 
 describe("expediente.service", () => {
@@ -135,6 +165,15 @@ describe("expediente.service", () => {
       expect(expedienteRepository.findExpedientesByIues).not.toHaveBeenCalled();
       expect(historialRepository.createHistorialExpediente).not.toHaveBeenCalled();
     });
+  });
+
+  test("camposInconsistentes ignora los espacios junto a la barra", () => {
+    const existente = registrado(1, { nro_archivo: "5 / 1999" });
+
+    expect(camposInconsistentes(existente, datos({ nro_archivo: "5/1999" }))).toEqual([]);
+    expect(camposInconsistentes(existente, datos({ nro_archivo: "6/1999" }))).toEqual([
+      "nro_archivo",
+    ]);
   });
 
   describe("resolveExpedientes", () => {

@@ -1,3 +1,15 @@
+// DTOs de respuesta: definen explicitamente que campos se exponen al cliente
+
+function toExpedienteListItem(expediente) {
+  return {
+    id_expediente: expediente.id_expediente,
+    iue: expediente.iue,
+    ficha: expediente.ficha,
+    nro_archivo: expediente.nro_archivo,
+    juzgado: expediente.juzgado,
+  };
+}
+
 // Mismo formato que cada expediente del detalle de una solicitud, sin observaciones
 // (son del vinculo con la solicitud, no del expediente)
 function toExpedienteResponse({ id_expediente, iue, ficha, nro_archivo, juzgado, ubicacion }) {
@@ -21,4 +33,4 @@ function toExpedienteResponse({ id_expediente, iue, ficha, nro_archivo, juzgado,
   };
 }
 
-module.exports = { toExpedienteResponse };
+module.exports = { toExpedienteListItem, toExpedienteResponse };

@@ -157,6 +157,7 @@ El seed precarga los juzgados y sus ubicaciones en el archivo desde `prisma/data
 - `GET /solicitudes/:id/testigos`: genera un testigo por cada expediente de la solicitud (el placeholder que ocupa su lugar mientras esta desarchivado). No guarda nada: devuelve los datos para que el frontend los muestre, permita corregirlos e imprima. Cada elemento de `testigos` tiene `expediente` (`id_expediente`, `iue`, `ficha`, `nro_archivo`), `juzgado` (`id_juzgado`, `numero`, `nombre`), `anio_archivo` (el año del `nro_archivo`, que tiene la forma `ordinal/año`, p. ej. `1/2016`; `null` si el expediente no tiene `nro_archivo` o no tiene esa forma), `ubicaciones` (todas las del juzgado del expediente para `anio_archivo`, cada una con `id_ubicacion`, `localizacion`, `sector`, `anio`, `materia` y `observaciones`; `materia` y `observaciones` indican que hay en esa ubicacion; `sector` es `Planta Baja`, `Piso 1`, `SubSuelo` o `Deposito Remates` segun el prefijo `PB`, `P1`, `SS` o `DR` de la localizacion, o `null` si no tiene uno; la lista queda vacia si no se conoce el año o el juzgado no tiene ubicaciones para ese año), `solicitud` (`id_solicitud`, `tipo`, `origen`, `fecha_inicio`), `generado_por` (`id_usuario`, `nombre`) y `fecha_generacion`. La solicitud debe estar `En Proceso`. Un `Administrador` puede generarlos para cualquier solicitud; un `Funcionario`, solo para las que tiene asignadas actualmente. Devuelve `200` con `{ status, testigos }`; `400` si el id no es un entero positivo; `403` si el usuario no tiene permiso; `404` si la solicitud no existe; y `409` si la solicitud no esta `En Proceso`. Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `PATCH /expedientes/:id`: corrige los datos de un expediente ya registrado: `iue`, `ficha`, `nro_archivo` y/o `id_juzgado`. Debe enviarse al menos un campo y solo cambian los enviados; `null` borra un identificador, pero debe conservar al menos uno. El cambio se ve en todas las solicitudes y transferencias que lo incluyan, tambien en las solicitudes cerradas. Un `Administrador` puede editar cualquiera; un `Funcionario`, solo los que esten en una solicitud abierta (ni `Finalizada` ni `Cancelada`) que tenga asignada actualmente. Devuelve `200` con `id_expediente`, `iue`, `ficha`, `nro_archivo`, `juzgado` y `ubicacion`; `400` si los datos son invalidos, el juzgado no existe o quedaria sin identificadores; `403` si el usuario no tiene permiso; `404` si el expediente no existe; `409` si el IUE ya pertenece a otro expediente o si tiene una ubicacion asignada en otro juzgado; y `500` con el mensaje "No se pudieron guardar los cambios. Por favor, intente nuevamente". Cada cambio queda registrado (ver [Historial de expedientes](#historial-de-expedientes)). Requiere autenticacion y rol `Administrador` o `Funcionario`.
 - `GET /juzgados`: devuelve el catalogo completo de juzgados con `id_juzgado`, `numero` y `nombre`, ordenado por nombre. Requiere autenticacion y rol `Administrador` o `Funcionario`.
+- `GET /expedientes`: lista los expedientes registrados, con filtros opcionales por IUE, numero de archivo, ficha y juzgado. Ver [Listado de expedientes](#listado-de-expedientes).
 - `GET /transferencias`: lista las transferencias registradas, con filtros opcionales por juzgado y fecha. Ver [Listado de transferencias](#listado-de-transferencias).
 - `POST /transferencias/extraccion`: lee un relacionado de transferencia y devuelve un borrador para revisar. No guarda nada. Ver [Carga de transferencias](#carga-de-transferencias).
 - `POST /transferencias`: registra una transferencia ya revisada, con sus expedientes. Ver [Carga de transferencias](#carga-de-transferencias).
@@ -445,7 +446,7 @@ Cada correccion de los datos de un expediente queda registrada en `historial_exp
 Cada expediente se indica de una de dos formas:
 
 - **Ya registrado**: `{ "id_expediente", "observaciones"? }`. El expediente debe existir.
-- **Por sus datos**: `id_juzgado` obligatorio (debe existir) y al menos uno de `iue`, `ficha` o `nro_archivo` (hasta 50 caracteres cada uno). El `iue` debe tener el formato `sede-numero/anio` y se guarda normalizado (`0002-012345/2024` → `2-12345/2024`). Si ya existe un expediente con ese IUE se reutiliza, siempre que el juzgado coincida y que `ficha` y `nro_archivo` no contradigan los valores guardados; si no existe, se crea.
+- **Por sus datos**: `id_juzgado` obligatorio (debe existir) y al menos uno de `iue`, `ficha` o `nro_archivo` (hasta 50 caracteres cada uno). El `iue` debe tener el formato `sede-numero/anio` y se guarda normalizado (`0002-012345/2024` → `2-12345/2024`); el `nro_archivo`, sin espacios junto a la barra (`5 / 1999` → `5/1999`). Si ya existe un expediente con ese IUE se reutiliza, siempre que el juzgado coincida y que `ficha` y `nro_archivo` no contradigan los valores guardados; si no existe, se crea.
 
 `observaciones` dentro de cada expediente se guarda en `solicitud_expediente`. `id_usuario` no se acepta en el cuerpo: se toma del usuario autenticado. Una solicitud sin `id_usuario` es una creada automaticamente por el sistema; las de este endpoint siempre tienen usuario.
 
@@ -540,6 +541,28 @@ Devuelve `200` con `total`, `page`, `limit`, `totalPages` y `transferencias`. Ca
 
 ```
 GET /transferencias?id_juzgado=286&fecha_desde=2026-11-01&fecha_hasta=2026-11-30&page=1&limit=20
+```
+
+## Listado de expedientes
+
+`GET /expedientes` devuelve los expedientes registrados, del ultimo registrado al primero. Lo pueden usar el `Administrador` y el `Funcionario`, y los dos ven todos. Requiere autenticacion.
+
+Parametros opcionales (query string), que se combinan entre si:
+
+| Parametro       | Descripcion                                                             |
+| --------------- | ----------------------------------------------------------------------- |
+| `iue`           | IUE completo o una parte                                                |
+| `nro_archivo`   | Numero de archivo completo o una parte                                  |
+| `ficha`         | Numero de ficha completo o una parte                                    |
+| `id_juzgado`    | Solo los expedientes de ese juzgado (exacto)                            |
+| `page`, `limit` | Paginacion. Por defecto `page=1` y `limit=10`; `limit` admite hasta 100 |
+
+Se ignoran los ceros del comienzo (`001/1997` encuentra `1/1997`); en `nro_archivo`, tambien los espacios junto a la barra, y en `iue`, todos los espacios y los ceros que siguen al guion. `iue`, `nro_archivo` y `ficha` buscan los expedientes que incluyan el texto en cualquier posicion, sin distinguir mayusculas: `?iue=123` encuentra `2-12345/2024` y `2-9123/2020`. Un parametro desconocido, repetido o vacio devuelve `400`: si un filtro no se usa, no hay que enviarlo.
+
+Devuelve `200` con `total`, `page`, `limit`, `totalPages` y `expedientes`. Cada uno tiene `id_expediente`, `iue`, `ficha`, `nro_archivo` (cualquiera de los tres puede ser `null`) y `juzgado` (`id_juzgado`, `numero`, `nombre`). Errores: `400` si un parametro es invalido y `500` si no se pudo consultar.
+
+```
+GET /expedientes?iue=2-123&id_juzgado=286&page=1&limit=20
 ```
 
 ## Pendiente de validar con el equipo
