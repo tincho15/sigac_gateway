@@ -7,11 +7,11 @@ const { readIdParam, checkQueryParams, readPaginacion } = require("./query.valid
 const {
   INT4_MAX,
   OBSERVACIONES_MAX_LENGTH,
-  EXPEDIENTE_CAMPO_MAX_LENGTH,
   isPlainObject,
   isPositiveInt,
   checkUnknownFields,
   readOptionalString,
+  readNroArchivo,
   normalizeIue,
   validateExpedientes,
 } = require("./expediente.validator");
@@ -352,12 +352,7 @@ function validateListSolicitudes(query) {
     hastaExclusivo,
     id_juzgado: readIdParam(params.id_juzgado, "id_juzgado", errors),
     iue: params.iue === undefined ? null : normalizeIue(params.iue, "iue", errors),
-    nro_archivo: readOptionalString(
-      params.nro_archivo,
-      "nro_archivo",
-      EXPEDIENTE_CAMPO_MAX_LENGTH,
-      errors
-    ),
+    nro_archivo: readNroArchivo(params.nro_archivo, "nro_archivo", errors),
   };
 
   // Un filtro enviado vacio (?iue=) probablemente es un error del formulario:

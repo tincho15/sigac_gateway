@@ -1,4 +1,7 @@
+const prisma = require("../config/prisma");
 const expedienteRepository = require("../repositories/expediente.repository");
+const { toExpedienteListItem } = require("../dtos/expediente.dto");
+const { sinEspaciosEnBarra } = require("../validators/expediente.validator");
 const {
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
@@ -28,7 +31,7 @@ function camposInconsistentes(existente, datos) {
     if (
       existente[campo] != null &&
       datos[campo] != null &&
-      existente[campo] !== datos[campo]
+      sinEspaciosEnBarra(existente[campo]) !== sinEspaciosEnBarra(datos[campo])
     ) {
       campos.push(campo);
     }
@@ -252,10 +255,27 @@ async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } =
   });
 }
 
+async function listExpedientes({ page, limit, filtros }) {
+  const { expedientes, total } = await expedienteRepository.findAll(prisma, {
+    page,
+    limit,
+    filtros,
+  });
+
+  return {
+    total,
+    page,
+    limit,
+    totalPages: Math.ceil(total / limit),
+    expedientes: expedientes.map(toExpedienteListItem),
+  };
+}
+
 module.exports = {
   EXPEDIENTE_IDENTIFICADORES,
   findMissing,
   camposInconsistentes,
   resolveExpedientes,
   analizarExpedientes,
+  listExpedientes,
 };

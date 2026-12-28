@@ -67,7 +67,7 @@ describe("solicitud.validator", () => {
           expedientes: [
             { id_expediente: 5, observaciones: " obs " },
             { iue: " 0002-012345/2024 ", ficha: " F-1 ", id_juzgado: 1, observaciones: "" },
-            { nro_archivo: "1/2020", id_juzgado: 1 },
+            { nro_archivo: "1 / 2020", id_juzgado: 1 },
           ],
         })
       );
@@ -244,7 +244,7 @@ describe("solicitud.validator", () => {
     test("los expedientes por id pueden traer datos a corregir", () => {
       const { errors, data } = validateUpdateSolicitud("1", {
         expedientes: [
-          { id_expediente: 5, iue: "02-1/2024", ficha: null, nro_archivo: " 1/2020 ", id_juzgado: 2 },
+          { id_expediente: 5, iue: "02-1/2024", ficha: null, nro_archivo: " 1 / 2020 ", id_juzgado: 2 },
           { id_expediente: 6 },
           { ficha: "F-9", id_juzgado: 1 },
         ],
@@ -330,7 +330,7 @@ describe("solicitud.validator", () => {
         fecha_hasta: "2026-01-31",
         id_juzgado: "3",
         iue: "02-1/2024",
-        nro_archivo: " 1/2020 ",
+        nro_archivo: " 1 / 2020 ",
       });
 
       expect(errors).toEqual([]);
