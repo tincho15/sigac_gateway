@@ -7,6 +7,23 @@ const { JuzgadoNotFoundError } = require("../errors/expediente.errors");
 const { identificarJuzgado, sugerirJuzgados } = require("../utils/juzgados");
 const { iueParaBorrador, advertirConfianza, sinVacios } = require("../utils/borrador");
 const { toTransferenciaListItem } = require("../dtos/transferencia.dto");
+const { TransferenciaNotFoundError } = require("../errors/transferencia.errors");
+const { toCsv } = require("../utils/csv");
+const { fechaDiaUruguay } = require("../utils/fechas");
+
+// Columnas del CSV de una transferencia: una fila por expediente, con los datos de la
+// transferencia repetidos, para que se pueda importar en otro sistema (RF13)
+const COLUMNAS_EXPORTACION = [
+  "Transferencia",
+  "Fecha",
+  "Nº juzgado",
+  "Juzgado",
+  "Recibió",
+  "IUE",
+  "Ficha",
+  "Nº archivo",
+  "Observaciones",
+];
 
 /**
  * Lee un relacionado de transferencia (PDF u ODS) con el extractor y arma un borrador
@@ -233,8 +250,40 @@ async function listTransferencias({ page, limit, filtros }) {
   };
 }
 
+// Arma el CSV de una transferencia registrada (CU-16). Devuelve { nombre, contenido }
+async function exportarTransferencia(id_transferencia) {
+  const transferencia = await transferenciaRepository.findParaExportacion(id_transferencia);
+  if (!transferencia) {
+    throw new TransferenciaNotFoundError();
+  }
+
+  const { fecha, juzgado, usuario_receptor, expedientes } = transferencia;
+  const datos = [
+    id_transferencia,
+    fechaDiaUruguay(fecha),
+    juzgado.numero,
+    juzgado.nombre,
+    usuario_receptor,
+  ];
+
+  return {
+    nombre: `transferencia-${id_transferencia}.csv`,
+    contenido: toCsv(
+      COLUMNAS_EXPORTACION,
+      expedientes.map(({ observaciones, expediente }) => [
+        ...datos,
+        expediente.iue,
+        expediente.ficha,
+        expediente.nro_archivo,
+        observaciones,
+      ])
+    ),
+  };
+}
+
 module.exports = {
   extraerTransferencia,
   createTransferencia,
   listTransferencias,
+  exportarTransferencia,
 };

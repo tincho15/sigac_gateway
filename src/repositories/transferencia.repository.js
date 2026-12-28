@@ -97,8 +97,30 @@ async function findAll({ page, limit, filtros } = {}) {
   return { transferencias, total };
 }
 
+// Lo que se exporta de una transferencia (CSV, CU-16): sus datos y los de cada
+// expediente, en el mismo orden que al registrarla. null si no existe
+async function findParaExportacion(id_transferencia) {
+  return prisma.transferencia.findUnique({
+    where: { id_transferencia },
+    select: {
+      id_transferencia: true,
+      fecha: true,
+      usuario_receptor: true,
+      juzgado: { select: { numero: true, nombre: true } },
+      expedientes: {
+        orderBy: { id_expediente: "asc" },
+        select: {
+          observaciones: true,
+          expediente: { select: { iue: true, ficha: true, nro_archivo: true } },
+        },
+      },
+    },
+  });
+}
+
 module.exports = {
   findAll,
+  findParaExportacion,
   buildFiltrosWhere,
   runInTransaction,
   countExpedientesPorTransferencia,

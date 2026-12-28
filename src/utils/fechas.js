@@ -5,6 +5,7 @@ const FECHA_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 // Los dias se interpretan en hora de Uruguay (UTC-3, sin horario de verano)
 const OFFSET_URUGUAY = "-03:00";
 const MS_POR_DIA = 24 * 60 * 60 * 1000;
+const OFFSET_URUGUAY_MS = -3 * 60 * 60 * 1000;
 
 // Devuelve el instante en que empieza el dia indicado (YYYY-MM-DD) en hora de
 // Uruguay, null si no se envio, o undefined (y agrega un error) si es invalido
@@ -45,4 +46,10 @@ function readRangoFechas({ fecha_desde, fecha_hasta }, errors) {
   };
 }
 
-module.exports = { readFechaDia, readRangoFechas };
+// Dia (YYYY-MM-DD) de un instante en hora de Uruguay: lo inverso de readFechaDia. Una
+// transferencia registrada el 10/05 a la noche no debe exportarse como del 11/05 (UTC)
+function fechaDiaUruguay(fecha) {
+  return new Date(fecha.getTime() + OFFSET_URUGUAY_MS).toISOString().slice(0, 10);
+}
+
+module.exports = { readFechaDia, readRangoFechas, fechaDiaUruguay };

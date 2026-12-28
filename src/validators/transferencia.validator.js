@@ -171,4 +171,17 @@ function validateListTransferencias(query) {
   return { errors, data: { page, limit, filtros } };
 }
 
-module.exports = { validateTransferencia, validateExtraccion, validateListTransferencias };
+// Id de la URL (/transferencias/:id/...)
+function validateTransferenciaId(id) {
+  const errors = [];
+  const id_transferencia = readIdParam(id, "id", errors);
+
+  return { errors, data: { id_transferencia } };
+}
+
+module.exports = {
+  validateTransferencia,
+  validateExtraccion,
+  validateListTransferencias,
+  validateTransferenciaId,
+};

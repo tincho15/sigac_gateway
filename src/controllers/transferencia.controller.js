@@ -3,6 +3,7 @@ const {
   validateTransferencia,
   validateExtraccion,
   validateListTransferencias,
+  validateTransferenciaId,
 } = require("../validators/transferencia.validator");
 const { toTransferenciaResponse } = require("../dtos/transferencia.dto");
 const {
@@ -10,6 +11,7 @@ const {
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
 } = require("../errors/expediente.errors");
+const { TransferenciaNotFoundError } = require("../errors/transferencia.errors");
 const { statusDeErrorDeExtraccion } = require("../utils/extraccion");
 
 // Paso 1: lee el PDF u ODS (ya recibido y verificado por uploadRelacionado) y devuelve
@@ -105,8 +107,46 @@ async function listTransferencias(req, res) {
   }
 }
 
+// Descarga el CSV de una transferencia (CU-16)
+async function exportarTransferencia(req, res) {
+  const { errors, data } = validateTransferenciaId(req.params.id);
+
+  if (errors.length > 0) {
+    return res.status(400).json({ status: "error", errors });
+  }
+
+  try {
+    const { nombre, contenido } = await transferenciaService.exportarTransferencia(
+      data.id_transferencia
+    );
+
+    return res
+      .status(200)
+      .set({
+        "Content-Type": "text/csv; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${nombre}"`,
+        "Cache-Control": "no-store",
+      })
+      .send(contenido);
+  } catch (error) {
+    if (error instanceof TransferenciaNotFoundError) {
+      return res.status(404).json({ status: "error", message: error.message });
+    }
+
+    console.error(
+      "Transferencia export failed:",
+      error instanceof Error ? error.name : "Unknown error"
+    );
+    // Mensaje del CU-16 (caso de error 3.1)
+    return res
+      .status(500)
+      .json({ status: "error", message: "Error al exportar archivo, intente nuevamente" });
+  }
+}
+
 module.exports = {
   extraerTransferencia,
   createTransferencia,
   listTransferencias,
+  exportarTransferencia,
 };
