@@ -53,6 +53,12 @@ function readOptionalString(value, field, maxLength, errors) {
     return null;
   }
 
+  // PostgreSQL no admite el caracter nulo en un texto
+  if (value.includes("\0")) {
+    errors.push(`${field} contiene caracteres no permitidos`);
+    return null;
+  }
+
   const trimmed = value.trim();
   if (trimmed.length > maxLength) {
     errors.push(`${field} admite hasta ${maxLength} caracteres`);
@@ -60,6 +66,16 @@ function readOptionalString(value, field, maxLength, errors) {
   }
 
   return trimmed || null;
+}
+
+// "5 / 1999" y "5/1999" son el mismo numero de archivo: se usa sin esos espacios
+function sinEspaciosEnBarra(texto) {
+  return texto.replace(/\s*\/\s*/g, "/");
+}
+
+function readNroArchivo(value, field, errors) {
+  const texto = readOptionalString(value, field, EXPEDIENTE_CAMPO_MAX_LENGTH, errors);
+  return texto && sinEspaciosEnBarra(texto);
 }
 
 // Forma canonica del IUE: sin espacios ni ceros a la izquierda, para que
@@ -116,12 +132,7 @@ function validateExpedienteDatos(item, prefix, errors) {
       EXPEDIENTE_CAMPO_MAX_LENGTH,
       errors
     ),
-    nro_archivo: readOptionalString(
-      item.nro_archivo,
-      `${prefix}.nro_archivo`,
-      EXPEDIENTE_CAMPO_MAX_LENGTH,
-      errors
-    ),
+    nro_archivo: readNroArchivo(item.nro_archivo, `${prefix}.nro_archivo`, errors),
     id_juzgado: item.id_juzgado,
   };
 
@@ -165,15 +176,16 @@ function validateExpedienteEdicion(item, prefix, errors) {
   if (Object.hasOwn(item, "iue")) {
     cambios.iue = normalizeIue(item.iue, `${prefix}.iue`, errors);
   }
-  for (const campo of ["ficha", "nro_archivo"]) {
-    if (Object.hasOwn(item, campo)) {
-      cambios[campo] = readOptionalString(
-        item[campo],
-        `${prefix}.${campo}`,
-        EXPEDIENTE_CAMPO_MAX_LENGTH,
-        errors
-      );
-    }
+  if (Object.hasOwn(item, "ficha")) {
+    cambios.ficha = readOptionalString(
+      item.ficha,
+      `${prefix}.ficha`,
+      EXPEDIENTE_CAMPO_MAX_LENGTH,
+      errors
+    );
+  }
+  if (Object.hasOwn(item, "nro_archivo")) {
+    cambios.nro_archivo = readNroArchivo(item.nro_archivo, `${prefix}.nro_archivo`, errors);
   }
   if (Object.hasOwn(item, "id_juzgado")) {
     if (isPositiveInt(item.id_juzgado)) {
@@ -273,6 +285,8 @@ module.exports = {
   isPositiveInt,
   checkUnknownFields,
   readOptionalString,
+  sinEspaciosEnBarra,
+  readNroArchivo,
   normalizeIue,
   validateExpedientes,
 };
