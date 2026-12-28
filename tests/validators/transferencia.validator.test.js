@@ -2,6 +2,7 @@ const {
   validateTransferencia,
   validateExtraccion,
   validateListTransferencias,
+  validateTransferenciaId,
 } = require("../../src/validators/transferencia.validator");
 
 describe("transferencia.validator", () => {
@@ -187,6 +188,16 @@ describe("transferencia.validator", () => {
         errors: ["Parametros repetidos: id_juzgado"],
         data: null,
       });
+    });
+  });
+
+  describe("validateTransferenciaId", () => {
+    test("acepta un entero positivo", () => {
+      expect(validateTransferenciaId("12")).toEqual({ errors: [], data: { id_transferencia: 12 } });
+    });
+
+    test.each(["0", "-1", "1.5", "abc", "99999999999"])("rechaza %p", (id) => {
+      expect(validateTransferenciaId(id).errors).toEqual(["id debe ser un entero positivo"]);
     });
   });
 });

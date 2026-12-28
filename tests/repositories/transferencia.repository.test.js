@@ -119,4 +119,20 @@ describe("transferencia.repository", () => {
       expect(prisma.transferencia.count).toHaveBeenCalledWith({ where: {} });
     });
   });
+
+  describe("exportacion", () => {
+    test("findParaExportacion busca la transferencia con sus expedientes en orden", async () => {
+      const transferencia = { id_transferencia: 4 };
+      prisma.transferencia.findUnique.mockResolvedValue(transferencia);
+
+      await expect(transferenciaRepository.findParaExportacion(4)).resolves.toBe(transferencia);
+
+      const consulta = prisma.transferencia.findUnique.mock.calls[0][0];
+      expect(consulta.where).toEqual({ id_transferencia: 4 });
+      expect(consulta.select.expedientes.orderBy).toEqual({ id_expediente: "asc" });
+      expect(consulta.select.expedientes.select.expediente).toEqual({
+        select: { iue: true, ficha: true, nro_archivo: true },
+      });
+    });
+  });
 });

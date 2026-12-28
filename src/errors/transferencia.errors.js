@@ -31,7 +31,15 @@ class ArchivoNoProcesableError extends Error {
   }
 }
 
+class TransferenciaNotFoundError extends Error {
+  constructor() {
+    super("La transferencia indicada no existe");
+    this.name = "TransferenciaNotFoundError";
+  }
+}
+
 module.exports = {
+  TransferenciaNotFoundError,
   ExtractorNoDisponibleError,
   ExtractorTimeoutError,
   ExtractorRespuestaInvalidaError,

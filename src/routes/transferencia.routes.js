@@ -16,6 +16,15 @@ router.get(
   transferenciaController.listTransferencias
 );
 
+// CSV de una transferencia registrada, para descargar (CU-16). Lo pueden exportar el
+// administrador y el funcionario
+router.get(
+  "/:id/exportacion",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  transferenciaController.exportarTransferencia
+);
+
 // Ambos pasos de la carga los pueden hacer el administrador y el funcionario
 
 // Paso 1: subir el PDF u ODS (multipart, campo "archivo") y obtener un borrador para

@@ -159,6 +159,7 @@ El seed precarga los juzgados y sus ubicaciones en el archivo desde `prisma/data
 - `GET /transferencias`: lista las transferencias registradas, con filtros opcionales por juzgado y fecha. Ver [Listado de transferencias](#listado-de-transferencias).
 - `POST /transferencias/extraccion`: lee un relacionado de transferencia y devuelve un borrador para revisar. No guarda nada. Ver [Carga de transferencias](#carga-de-transferencias).
 - `POST /transferencias`: registra una transferencia ya revisada, con sus expedientes. Ver [Carga de transferencias](#carga-de-transferencias).
+- `GET /transferencias/:id/exportacion`: descarga los datos de una transferencia en un archivo CSV. Ver [Exportacion de transferencias](#exportacion-de-transferencias).
 
 ## Autenticacion y control de roles
 
@@ -536,6 +537,26 @@ Devuelve `200` con `total`, `page`, `limit`, `totalPages` y `transferencias`. Ca
 ```
 GET /transferencias?id_juzgado=286&fecha_desde=2026-11-01&fecha_hasta=2026-11-30&page=1&limit=20
 ```
+
+## Exportacion de transferencias
+
+`GET /transferencias/:id/exportacion` descarga los datos de una transferencia registrada en un archivo CSV (CU-16, RF13), pensado para importarlos en el sistema de gestion de expedientes del Archivo. Lo pueden usar el `Administrador` y el `Funcionario`. Requiere autenticacion.
+
+El archivo se llama `transferencia-<id>.csv` y tiene una fila por expediente, con los datos de la transferencia repetidos en cada una:
+
+| Columna         | Contenido                                                        |
+| --------------- | ---------------------------------------------------------------- |
+| `Transferencia` | `id_transferencia`                                               |
+| `Fecha`         | Fecha de la transferencia (`YYYY-MM-DD`, en hora de Uruguay)     |
+| `Nº juzgado`    | Numero del juzgado que la envio                                  |
+| `Juzgado`       | Nombre del juzgado                                               |
+| `Recibió`       | `usuario_receptor`                                               |
+| `IUE`, `Ficha`, `Nº archivo` | Identificadores del expediente (vacios si no los tiene) |
+| `Observaciones` | Las del expediente en esta transferencia                         |
+
+Para que se abra bien en Excel y LibreOffice con la configuracion en español, usa `;` como separador, UTF-8 con BOM y fin de linea CRLF. Un valor que empieza con `=`, `+`, `-` o `@` se exporta con un apostrofo adelante, para que la planilla lo muestre como texto y no lo ejecute como formula (los datos vienen de archivos de los juzgados).
+
+Devuelve `200` con el archivo (`Content-Type: text/csv; charset=utf-8` y `Content-Disposition: attachment`); `400` si el id no es un entero positivo; `403` si el usuario no tiene permiso; `404` si la transferencia no existe; y `500` con el mensaje "Error al exportar archivo, intente nuevamente".
 
 ## Pendiente de validar con el equipo
 

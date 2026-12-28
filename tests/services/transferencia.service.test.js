@@ -7,6 +7,7 @@ const expedienteRepository = require("../../src/repositories/expediente.reposito
 const pdfExtractor = require("../../src/services/pdf-extractor.client");
 const transferenciaService = require("../../src/services/transferencia.service");
 const { JuzgadoNotFoundError } = require("../../src/errors/expediente.errors");
+const { TransferenciaNotFoundError } = require("../../src/errors/transferencia.errors");
 
 const tx = { tx: true };
 
@@ -290,6 +291,40 @@ describe("transferencia.service", () => {
           },
         ],
       });
+    });
+  });
+
+  describe("exportarTransferencia", () => {
+    test("arma el CSV con una fila por expediente", async () => {
+      transferenciaRepository.findParaExportacion.mockResolvedValue({
+        id_transferencia: 4,
+        fecha: new Date("2026-05-11T02:30:00Z"),
+        usuario_receptor: "Ana Pérez",
+        juzgado: { numero: "52", nombre: "Jdo.Ldo. Familia 6 T" },
+        expedientes: [
+          { observaciones: "Caja 1", expediente: { iue: "2-1234/2005", ficha: null, nro_archivo: "199/2005" } },
+          { observaciones: null, expediente: { iue: null, ficha: "S-23/1992", nro_archivo: "81/1995" } },
+        ],
+      });
+
+      const result = await transferenciaService.exportarTransferencia(4);
+
+      expect(transferenciaRepository.findParaExportacion).toHaveBeenCalledWith(4);
+      expect(result.nombre).toBe("transferencia-4.csv");
+      expect(result.contenido.split("\r\n")).toEqual([
+        "\uFEFFTransferencia;Fecha;Nº juzgado;Juzgado;Recibió;IUE;Ficha;Nº archivo;Observaciones",
+        "4;2026-05-10;52;Jdo.Ldo. Familia 6 T;Ana Pérez;2-1234/2005;;199/2005;Caja 1",
+        "4;2026-05-10;52;Jdo.Ldo. Familia 6 T;Ana Pérez;;S-23/1992;81/1995;",
+        "",
+      ]);
+    });
+
+    test("falla si la transferencia no existe", async () => {
+      transferenciaRepository.findParaExportacion.mockResolvedValue(null);
+
+      await expect(transferenciaService.exportarTransferencia(9)).rejects.toBeInstanceOf(
+        TransferenciaNotFoundError
+      );
     });
   });
 });
