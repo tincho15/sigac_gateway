@@ -59,6 +59,49 @@ describe("expediente.repository", () => {
     );
   });
 
+  describe("findAll", () => {
+    test("filtra por juzgado exacto y por texto incluido, pagina y cuenta el total", async () => {
+      tx.expediente.findMany.mockResolvedValue([{ id_expediente: 1 }]);
+      tx.expediente.count.mockResolvedValue(21);
+
+      const result = await expedienteRepository.findAll(tx, {
+        page: 3,
+        limit: 5,
+        filtros: { iue: "2-12", nro_archivo: "77", ficha: "a", id_juzgado: 4 },
+      });
+
+      const where = {
+        id_juzgado: 4,
+        iue: { contains: "2-12", mode: "insensitive" },
+        nro_archivo: { contains: "77", mode: "insensitive" },
+        ficha: { contains: "a", mode: "insensitive" },
+      };
+      expect(result).toEqual({ expedientes: [{ id_expediente: 1 }], total: 21 });
+      expect(tx.expediente.findMany).toHaveBeenCalledWith(
+        expect.objectContaining({
+          where,
+          orderBy: { id_expediente: "desc" },
+          skip: 10,
+          take: 5,
+        })
+      );
+      expect(tx.expediente.count).toHaveBeenCalledWith({ where });
+    });
+
+    test("sin filtros no agrega condiciones", () => {
+      expect(expedienteRepository.buildFiltrosWhere()).toEqual({});
+      expect(
+        expedienteRepository.buildFiltrosWhere({ iue: null, id_juzgado: null })
+      ).toEqual({});
+    });
+
+    test("escapa los comodines de LIKE", () => {
+      expect(expedienteRepository.buildFiltrosWhere({ ficha: "1_%\\" }).ficha.contains).toBe(
+        "1\\_\\%\\\\"
+      );
+    });
+  });
+
   describe("createExpediente", () => {
     test("registra el expediente", async () => {
       tx.expediente.create.mockResolvedValue({ id_expediente: 1 });
