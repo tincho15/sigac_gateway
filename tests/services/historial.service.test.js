@@ -91,6 +91,37 @@ describe("historial.service", () => {
     });
   });
 
+  test("registrarModificacionExpediente detalla solo los datos que cambiaron", async () => {
+    const anterior = {
+      id_expediente: 5,
+      iue: "2-1/2024",
+      ficha: null,
+      nro_archivo: "1/2020",
+      id_juzgado: 1,
+      juzgado: { numero: "1", nombre: "Civil" },
+    };
+
+    await historialService.registrarModificacionExpediente(tx, {
+      id_usuario: 2,
+      anterior,
+      nuevo: {
+        ...anterior,
+        iue: null,
+        ficha: "F-9",
+        id_juzgado: 2,
+        juzgado: { numero: "2", nombre: "Penal" },
+      },
+    });
+
+    expect(historialRepository.createHistorialExpediente).toHaveBeenCalledWith(tx, {
+      id_expediente: 5,
+      id_usuario: 2,
+      accion: "Modificación",
+      detalle:
+        "IUE: 2-1/2024 → (vacío); ficha: (vacío) → F-9; juzgado: Civil (Nº 1) → Penal (Nº 2)",
+    });
+  });
+
   describe("registrarModificacion", () => {
     test.each([
       [["origen"], "Se modificó: origen"],

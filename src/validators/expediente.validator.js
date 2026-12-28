@@ -20,12 +20,13 @@ const EXPEDIENTE_DATOS_FIELDS = new Set([
   "observaciones",
 ]);
 const EXPEDIENTE_IDENTIFICADORES = ["iue", "ficha", "nro_archivo"];
+// Datos de un expediente ya registrado que se pueden corregir
+const EXPEDIENTE_CAMBIOS_FIELDS = new Set([...EXPEDIENTE_IDENTIFICADORES, "id_juzgado"]);
 // En la edicion, un expediente ya registrado puede traer ademas los datos a corregir
 const EXPEDIENTE_EDICION_FIELDS = new Set([
   "id_expediente",
   "observaciones",
-  ...EXPEDIENTE_IDENTIFICADORES,
-  "id_juzgado",
+  ...EXPEDIENTE_CAMBIOS_FIELDS,
 ]);
 
 function isPlainObject(value) {
@@ -149,6 +150,65 @@ function validateExpedienteDatos(item, prefix, errors) {
   return { datos, observaciones };
 }
 
+// Datos a corregir de un expediente ya registrado: solo los campos enviados (null borra
+// un identificador). prefix se antepone al nombre del campo en los errores
+function readCambiosExpediente(item, prefix, errors) {
+  const cambios = {};
+
+  if (Object.hasOwn(item, "iue")) {
+    cambios.iue = normalizeIue(item.iue, `${prefix}iue`, errors);
+  }
+  for (const campo of ["ficha", "nro_archivo"]) {
+    if (Object.hasOwn(item, campo)) {
+      cambios[campo] = readOptionalString(
+        item[campo],
+        `${prefix}${campo}`,
+        EXPEDIENTE_CAMPO_MAX_LENGTH,
+        errors
+      );
+    }
+  }
+  if (Object.hasOwn(item, "id_juzgado")) {
+    if (isPositiveInt(item.id_juzgado)) {
+      cambios.id_juzgado = item.id_juzgado;
+    } else {
+      errors.push(`${prefix}id_juzgado debe ser un entero positivo`);
+    }
+  }
+
+  return cambios;
+}
+
+/**
+ * Valida la edicion de un expediente (PATCH /expedientes/:id). Todos los campos son
+ * opcionales, pero debe enviarse al menos uno; solo cambian los enviados.
+ *
+ * @returns {{ errors: string[], data: { id_expediente: number, cambios: object } }}
+ */
+function validateUpdateExpediente(id, body) {
+  const errors = [];
+  const id_expediente = Number(id);
+
+  if (!/^[1-9]\d*$/.test(id) || !isPositiveInt(id_expediente)) {
+    errors.push("id debe ser un entero positivo");
+  }
+
+  if (!isPlainObject(body)) {
+    errors.push("El cuerpo de la solicitud debe ser un objeto");
+    return { errors, data: { id_expediente, cambios: {} } };
+  }
+
+  checkUnknownFields(body, EXPEDIENTE_CAMBIOS_FIELDS, "", errors);
+  const cambios = readCambiosExpediente(body, "", errors);
+
+  const campos = [...EXPEDIENTE_CAMBIOS_FIELDS];
+  if (!campos.some((campo) => Object.hasOwn(body, campo))) {
+    errors.push(`Debe enviarse al menos un campo a modificar: ${campos.join(", ")}`);
+  }
+
+  return { errors, data: { id_expediente, cambios } };
+}
+
 // Expediente ya registrado, en la edicion de una solicitud. Ademas de las
 // observaciones del vinculo, puede corregir sus datos: solo cambian los campos
 // enviados y null borra un identificador. Que el expediente conserve al menos un
@@ -160,28 +220,7 @@ function validateExpedienteEdicion(item, prefix, errors) {
     errors.push(`${prefix}.id_expediente debe ser un entero positivo`);
   }
 
-  const cambios = {};
-
-  if (Object.hasOwn(item, "iue")) {
-    cambios.iue = normalizeIue(item.iue, `${prefix}.iue`, errors);
-  }
-  for (const campo of ["ficha", "nro_archivo"]) {
-    if (Object.hasOwn(item, campo)) {
-      cambios[campo] = readOptionalString(
-        item[campo],
-        `${prefix}.${campo}`,
-        EXPEDIENTE_CAMPO_MAX_LENGTH,
-        errors
-      );
-    }
-  }
-  if (Object.hasOwn(item, "id_juzgado")) {
-    if (isPositiveInt(item.id_juzgado)) {
-      cambios.id_juzgado = item.id_juzgado;
-    } else {
-      errors.push(`${prefix}.id_juzgado debe ser un entero positivo`);
-    }
-  }
+  const cambios = readCambiosExpediente(item, `${prefix}.`, errors);
 
   return {
     id_expediente: item.id_expediente,
@@ -275,4 +314,5 @@ module.exports = {
   readOptionalString,
   normalizeIue,
   validateExpedientes,
+  validateUpdateExpediente,
 };

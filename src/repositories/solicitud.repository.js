@@ -1,6 +1,4 @@
 const prisma = require("../config/prisma");
-const { ExpedienteInconsistenteError } = require("../errors/expediente.errors");
-const { UNIQUE_CONSTRAINT_VIOLATION } = require("./expediente.repository");
 
 // Campos que se exponen en el listado. La asignación vigente es la que no tiene fecha_fin.
 const LIST_SELECT = {
@@ -155,28 +153,6 @@ async function findSolicitudParaEdicion(tx, id_solicitud) {
       solicitudesExpedientes: { select: { id_expediente: true, observaciones: true } },
     },
   });
-}
-
-// Incluye el juzgado de la ubicacion para no dejar el expediente ubicado en otro juzgado
-async function findExpedientesParaEdicion(tx, ids) {
-  return tx.expediente.findMany({
-    where: { id_expediente: { in: ids } },
-    include: { ubicacion: { select: { id_juzgado: true } } },
-  });
-}
-
-async function updateExpediente(tx, id_expediente, datos) {
-  try {
-    return await tx.expediente.update({ where: { id_expediente }, data: datos });
-  } catch (error) {
-    // Otra operación registró el mismo IUE entre la consulta y la actualización.
-    if (error.code === UNIQUE_CONSTRAINT_VIOLATION) {
-      throw new ExpedienteInconsistenteError(
-        `El IUE ${datos.iue} ya pertenece a otro expediente`
-      );
-    }
-    throw error;
-  }
 }
 
 async function updateSolicitud(tx, id_solicitud, datos) {
@@ -410,8 +386,6 @@ module.exports = {
   findEstadoByNombre,
   createSolicitud,
   findSolicitudParaEdicion,
-  findExpedientesParaEdicion,
-  updateExpediente,
   updateSolicitud,
   replaceExpedientes,
   findSolicitudById,

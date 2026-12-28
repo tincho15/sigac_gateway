@@ -1,12 +1,21 @@
 jest.mock("../../src/repositories/expediente.repository");
+jest.mock("../../src/repositories/historial.repository");
 
 const expedienteRepository = require("../../src/repositories/expediente.repository");
+const historialRepository = require("../../src/repositories/historial.repository");
 const {
+  updateExpediente,
   findMissing,
   resolveExpedientes,
   analizarExpedientes,
 } = require("../../src/services/expediente.service");
-const { ExpedienteInconsistenteError } = require("../../src/errors/expediente.errors");
+const {
+  JuzgadoNotFoundError,
+  ExpedienteNotFoundError,
+  ExpedienteInconsistenteError,
+  ExpedienteInvalidoError,
+  ExpedienteAccessDeniedError,
+} = require("../../src/errors/expediente.errors");
 
 const tx = { tx: true };
 const juzgado = { numero: "1", nombre: "Civil 1 T" };
@@ -31,6 +40,101 @@ describe("expediente.service", () => {
 
   test("findMissing devuelve los pedidos que no se encontraron, sin repetir", () => {
     expect(findMissing([1, 2, 2, 3], [1])).toEqual([2, 3]);
+  });
+
+  describe("updateExpediente", () => {
+    const admin = { id_usuario: 1, rol: { nombre: "Administrador" } };
+    const funcionario = { id_usuario: 2, rol: { nombre: "Funcionario" } };
+    const existente = registrado(5, { iue: "2-1/2024", ubicacion: null });
+    const editar = (cambios, user = admin) =>
+      updateExpediente({ id_expediente: 5, cambios, user });
+
+    beforeEach(() => {
+      expedienteRepository.runInTransaction.mockImplementation((fn) => fn(tx));
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([existente]);
+      expedienteRepository.updateExpediente.mockImplementation(async (_tx, _id, cambios) => ({
+        ...existente,
+        ...cambios,
+      }));
+    });
+
+    test("el administrador edita cualquiera y queda en el historial", async () => {
+      await expect(editar({ ficha: "F-1" })).resolves.toEqual({ ...existente, ficha: "F-1" });
+
+      expect(expedienteRepository.estaEnSolicitudAbiertaAsignada).not.toHaveBeenCalled();
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, { ficha: "F-1" });
+      expect(historialRepository.createHistorialExpediente).toHaveBeenCalledWith(tx, {
+        id_expediente: 5,
+        id_usuario: 1,
+        accion: "Modificación",
+        detalle: "ficha: (vacío) → F-1",
+      });
+    });
+
+    test("el funcionario edita uno de una solicitud abierta que tiene asignada", async () => {
+      expedienteRepository.estaEnSolicitudAbiertaAsignada.mockResolvedValue(true);
+
+      await editar({ ficha: "F-1" }, funcionario);
+
+      expect(expedienteRepository.estaEnSolicitudAbiertaAsignada).toHaveBeenCalledWith(tx, 5, 2);
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalled();
+    });
+
+    test("el funcionario no edita los demas", async () => {
+      expedienteRepository.estaEnSolicitudAbiertaAsignada.mockResolvedValue(false);
+
+      await expect(editar({ ficha: "F-1" }, funcionario)).rejects.toThrow(
+        ExpedienteAccessDeniedError
+      );
+      expect(expedienteRepository.updateExpediente).not.toHaveBeenCalled();
+    });
+
+    test("falla si el expediente no existe", async () => {
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([]);
+
+      await expect(editar({ ficha: "F-1" })).rejects.toThrow(new ExpedienteNotFoundError([5]));
+    });
+
+    test("falla si el juzgado no existe", async () => {
+      expedienteRepository.findJuzgadoIds.mockResolvedValue([]);
+
+      await expect(editar({ id_juzgado: 8 })).rejects.toThrow(new JuzgadoNotFoundError([8]));
+    });
+
+    test("falla si queda sin identificadores", async () => {
+      await expect(editar({ iue: null })).rejects.toThrow(
+        new ExpedienteInvalidoError(
+          "El expediente debe conservar al menos uno de: iue, ficha, nro_archivo"
+        )
+      );
+    });
+
+    test("falla si su ubicacion es de otro juzgado", async () => {
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([
+        { ...existente, ubicacion: { id_juzgado: 1 } },
+      ]);
+
+      await expect(editar({ id_juzgado: 2 })).rejects.toThrow(
+        new ExpedienteInconsistenteError(
+          "El expediente tiene una ubicacion asignada en otro juzgado"
+        )
+      );
+    });
+
+    test("falla si el IUE es de otro expediente", async () => {
+      expedienteRepository.findExpedientesByIues.mockResolvedValue([registrado(6)]);
+
+      await expect(editar({ iue: "2-9/2024" })).rejects.toThrow(
+        new ExpedienteInconsistenteError("El IUE 2-9/2024 ya pertenece a otro expediente")
+      );
+    });
+
+    test("reenviar los mismos valores es valido y no se registra en el historial", async () => {
+      await editar({ iue: "2-1/2024", id_juzgado: 1 });
+
+      expect(expedienteRepository.findExpedientesByIues).not.toHaveBeenCalled();
+      expect(historialRepository.createHistorialExpediente).not.toHaveBeenCalled();
+    });
   });
 
   describe("resolveExpedientes", () => {

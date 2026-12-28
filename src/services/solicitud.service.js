@@ -1,8 +1,8 @@
 const solicitudRepository = require("../repositories/solicitud.repository");
 const expedienteRepository = require("../repositories/expediente.repository");
 const {
-  EXPEDIENTE_IDENTIFICADORES,
   findMissing,
+  corregirExpediente,
   resolveExpedientes,
 } = require("./expediente.service");
 const historialService = require("./historial.service");
@@ -12,12 +12,10 @@ const {
   TipoSolicitudNotFoundError,
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
-  ExpedienteInconsistenteError,
   EstadoNotFoundError,
   SolicitudNotFoundError,
   SolicitudNoAsignadaError,
   SolicitudCerradaError,
-  ExpedienteInvalidoError,
   EstadoInvalidoError,
   SolicitudAccessDeniedError,
   SolicitudNoEnProcesoError,
@@ -183,12 +181,10 @@ async function getMetricasPorEstado({ desde, hastaExclusivo }) {
   };
 }
 
-// Corrige los datos de los expedientes ya registrados que lo pidan en la edicion.
-// Despues de aplicar los cambios, cada expediente debe conservar al menos un
-// identificador, su IUE no puede ser de otro expediente y, si tiene ubicacion,
-// debe seguir en el juzgado de esa ubicacion.
+// Corrige los datos de los expedientes ya registrados que lo pidan en la edicion, con
+// las reglas de corregirExpediente (que ademas registra el historial de cada uno).
 // Devuelve true si algun dato quedo distinto del que tenia (para el historial).
-async function aplicarCambiosExpedientes(tx, expedientes) {
+async function aplicarCambiosExpedientes(tx, expedientes, id_usuario) {
   const conCambios = [...expedientes.entries()].filter(
     ([, item]) => item.cambios !== undefined && Object.keys(item.cambios).length > 0
   );
@@ -197,7 +193,7 @@ async function aplicarCambiosExpedientes(tx, expedientes) {
   }
 
   const ids = conCambios.map(([, item]) => item.id_expediente);
-  const existentes = await solicitudRepository.findExpedientesParaEdicion(tx, ids);
+  const existentes = await expedienteRepository.findExpedientesParaEdicion(tx, ids);
   const faltantes = findMissing(ids, existentes.map((expediente) => expediente.id_expediente));
   if (faltantes.length > 0) {
     throw new ExpedienteNotFoundError(faltantes);
@@ -218,32 +214,13 @@ async function aplicarCambiosExpedientes(tx, expedientes) {
   let huboCambios = false;
 
   for (const [index, { id_expediente, cambios }] of conCambios) {
-    const existente = porId.get(id_expediente);
-    const resultado = { ...existente, ...cambios };
-    huboCambios ||= Object.entries(cambios).some(([campo, valor]) => existente[campo] !== valor);
-
-    if (EXPEDIENTE_IDENTIFICADORES.every((campo) => !resultado[campo])) {
-      throw new ExpedienteInvalidoError(
-        `expedientes[${index}] debe conservar al menos uno de: ${EXPEDIENTE_IDENTIFICADORES.join(", ")}`
-      );
-    }
-
-    if (existente.ubicacion && existente.ubicacion.id_juzgado !== resultado.id_juzgado) {
-      throw new ExpedienteInconsistenteError(
-        `expedientes[${index}]: el expediente tiene una ubicacion asignada en otro juzgado`
-      );
-    }
-
-    if (cambios.iue && cambios.iue !== existente.iue) {
-      const [otro] = await expedienteRepository.findExpedientesByIues(tx, [cambios.iue]);
-      if (otro && otro.id_expediente !== id_expediente) {
-        throw new ExpedienteInconsistenteError(
-          `expedientes[${index}]: el IUE ${cambios.iue} ya pertenece a otro expediente`
-        );
-      }
-    }
-
-    await solicitudRepository.updateExpediente(tx, id_expediente, cambios);
+    const correccion = await corregirExpediente(tx, {
+      existente: porId.get(id_expediente),
+      cambios,
+      id_usuario,
+      prefijo: `expedientes[${index}]`,
+    });
+    huboCambios ||= correccion.huboCambios;
   }
 
   return huboCambios;
@@ -303,7 +280,7 @@ async function updateSolicitud({ id_solicitud, cambios, user }) {
     }
 
     if (expedientes !== undefined) {
-      const cambiaronDatos = await aplicarCambiosExpedientes(tx, expedientes);
+      const cambiaronDatos = await aplicarCambiosExpedientes(tx, expedientes, user.id_usuario);
 
       // Los datos ya se corrigieron: el resto es igual que en el alta
       const resueltos = await resolveExpedientes(

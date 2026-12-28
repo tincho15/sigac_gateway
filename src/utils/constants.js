@@ -21,7 +21,8 @@ const ESTADOS = {
 // Estados que cierran la solicitud: al pasar a uno de ellos se registra fecha_fin
 const ESTADOS_FINALES = [ESTADOS.FINALIZADA, ESTADOS.CANCELADA];
 
-// Acciones que se registran en el historial de una solicitud (historial_solicitud)
+// Acciones que se registran en el historial de una solicitud (historial_solicitud) y,
+// en el caso de MODIFICACION, tambien en el de un expediente (historial_expediente)
 const ACCIONES_HISTORIAL = {
     CREACION: "Creación",
     CAMBIO_ESTADO: "Cambio de estado",

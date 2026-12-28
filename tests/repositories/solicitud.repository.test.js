@@ -144,39 +144,6 @@ describe("solicitud.repository", () => {
       expect(tx[modelo][metodo]).toHaveBeenCalledWith(expect.objectContaining({ where }));
     });
 
-    test("findExpedientesParaEdicion incluye el juzgado de la ubicacion", async () => {
-      await solicitudRepository.findExpedientesParaEdicion(tx, [5]);
-
-      expect(tx.expediente.findMany).toHaveBeenCalledWith({
-        where: { id_expediente: { in: [5] } },
-        include: { ubicacion: { select: { id_juzgado: true } } },
-      });
-    });
-  });
-
-  describe("updateExpediente", () => {
-    test("actualiza los datos del expediente", async () => {
-      await solicitudRepository.updateExpediente(tx, 5, { ficha: "F-1" });
-
-      expect(tx.expediente.update).toHaveBeenCalledWith({
-        where: { id_expediente: 5 },
-        data: { ficha: "F-1" },
-      });
-    });
-
-    test("un IUE de otro expediente es una inconsistencia", async () => {
-      tx.expediente.update.mockRejectedValue(prismaError("P2002"));
-
-      await expect(
-        solicitudRepository.updateExpediente(tx, 5, { iue: "2-1/2024" })
-      ).rejects.toThrow("El IUE 2-1/2024 ya pertenece a otro expediente");
-    });
-
-    test("propaga otros errores", async () => {
-      tx.expediente.update.mockRejectedValue(new Error("db"));
-
-      await expect(solicitudRepository.updateExpediente(tx, 5, {})).rejects.toThrow("db");
-    });
   });
 
   test("updateSolicitud actualiza los datos indicados", async () => {

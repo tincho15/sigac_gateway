@@ -1,10 +1,32 @@
+const prisma = require("../config/prisma");
+const { ESTADOS_FINALES } = require("../utils/constants");
 const { ExpedienteInconsistenteError } = require("../errors/expediente.errors");
 
 // Acceso a expedientes y juzgados compartido por solicitudes y transferencias.
-// Todas las funciones reciben el cliente de la transaccion en curso (tx), para
+// Todas las funciones (salvo runInTransaction) reciben el cliente de la transaccion en curso (tx), para
 // que cada operacion se registre completa o no se registre.
 
 const UNIQUE_CONSTRAINT_VIOLATION = "P2002";
+
+// Datos para editar un expediente y mostrarlo ya editado. El juzgado de la ubicacion
+// evita dejarlo ubicado en otro juzgado
+const EDICION_INCLUDE = {
+  juzgado: { select: { id_juzgado: true, numero: true, nombre: true } },
+  ubicacion: {
+    select: {
+      id_ubicacion: true,
+      localizacion: true,
+      anio: true,
+      materia: true,
+      observaciones: true,
+      id_juzgado: true,
+    },
+  },
+};
+
+async function runInTransaction(fn) {
+  return prisma.$transaction(fn);
+}
 
 async function findJuzgadoIds(tx, ids) {
   const juzgados = await tx.juzgado.findMany({
@@ -56,7 +78,52 @@ async function createExpediente(tx, datos) {
   }
 }
 
+async function findExpedientesParaEdicion(tx, ids) {
+  return tx.expediente.findMany({
+    where: { id_expediente: { in: ids } },
+    include: EDICION_INCLUDE,
+  });
+}
+
+async function updateExpediente(tx, id_expediente, datos) {
+  try {
+    return await tx.expediente.update({
+      where: { id_expediente },
+      data: datos,
+      include: EDICION_INCLUDE,
+    });
+  } catch (error) {
+    // Otra operación registró el mismo IUE entre la consulta y la actualización.
+    if (error.code === UNIQUE_CONSTRAINT_VIOLATION) {
+      throw new ExpedienteInconsistenteError(
+        `El IUE ${datos.iue} ya pertenece a otro expediente`
+      );
+    }
+    throw error;
+  }
+}
+
+// true si el expediente esta en alguna solicitud abierta asignada actualmente al
+// usuario (la asignacion vigente es la que no tiene fecha_fin)
+async function estaEnSolicitudAbiertaAsignada(tx, id_expediente, id_usuario) {
+  const vinculo = await tx.solicitudExpediente.findFirst({
+    where: {
+      id_expediente,
+      solicitud: {
+        estado: { nombre: { notIn: ESTADOS_FINALES } },
+        asignaciones: { some: { id_asignado: id_usuario, fecha_fin: null } },
+      },
+    },
+    select: { id_solicitud: true },
+  });
+  return vinculo !== null;
+}
+
 module.exports = {
+  runInTransaction,
+  findExpedientesParaEdicion,
+  updateExpediente,
+  estaEnSolicitudAbiertaAsignada,
   UNIQUE_CONSTRAINT_VIOLATION,
   findJuzgadoIds,
   findAllJuzgados,

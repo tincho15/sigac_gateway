@@ -1,4 +1,9 @@
 const { createPrismaMock, prismaError } = require("../helpers/prisma.mock");
+jest.mock("../../src/config/prisma", () =>
+  require("../helpers/prisma.mock").createPrismaMock()
+);
+
+const prisma = require("../../src/config/prisma");
 const expedienteRepository = require("../../src/repositories/expediente.repository");
 const { ExpedienteInconsistenteError } = require("../../src/errors/expediente.errors");
 
@@ -56,6 +61,72 @@ describe("expediente.repository", () => {
     );
     expect(tx.expediente.findMany).toHaveBeenCalledWith(
       expect.objectContaining({ where: { id_juzgado: 4, nro_archivo: { not: null } } })
+    );
+  });
+
+  test("runInTransaction ejecuta la funcion en una transaccion", async () => {
+    prisma.$transaction.mockImplementation((fn) => fn(tx));
+
+    await expect(expedienteRepository.runInTransaction(async (t) => t === tx)).resolves.toBe(true);
+  });
+
+  test("findExpedientesParaEdicion incluye el juzgado de la ubicacion", async () => {
+    await expedienteRepository.findExpedientesParaEdicion(tx, [5]);
+
+    const [{ where, include }] = tx.expediente.findMany.mock.calls[0];
+    expect(where).toEqual({ id_expediente: { in: [5] } });
+    expect(include.ubicacion.select.id_juzgado).toBe(true);
+    expect(include.juzgado.select).toEqual({ id_juzgado: true, numero: true, nombre: true });
+  });
+
+  describe("updateExpediente", () => {
+    test("actualiza los datos y devuelve el expediente", async () => {
+      tx.expediente.update.mockResolvedValue({ id_expediente: 5 });
+
+      await expect(
+        expedienteRepository.updateExpediente(tx, 5, { ficha: "F-1" })
+      ).resolves.toEqual({ id_expediente: 5 });
+      expect(tx.expediente.update).toHaveBeenCalledWith(
+        expect.objectContaining({ where: { id_expediente: 5 }, data: { ficha: "F-1" } })
+      );
+    });
+
+    test("un IUE de otro expediente es una inconsistencia", async () => {
+      tx.expediente.update.mockRejectedValue(prismaError("P2002"));
+
+      await expect(
+        expedienteRepository.updateExpediente(tx, 5, { iue: "2-1/2024" })
+      ).rejects.toThrow(
+        new ExpedienteInconsistenteError("El IUE 2-1/2024 ya pertenece a otro expediente")
+      );
+    });
+
+    test("propaga otros errores", async () => {
+      tx.expediente.update.mockRejectedValue(new Error("db"));
+
+      await expect(expedienteRepository.updateExpediente(tx, 5, {})).rejects.toThrow("db");
+    });
+  });
+
+  test.each([
+    [{ id_solicitud: 1 }, true],
+    [null, false],
+  ])("estaEnSolicitudAbiertaAsignada con %p devuelve %p", async (vinculo, esperado) => {
+    tx.solicitudExpediente.findFirst.mockResolvedValue(vinculo);
+
+    await expect(
+      expedienteRepository.estaEnSolicitudAbiertaAsignada(tx, 5, 2)
+    ).resolves.toBe(esperado);
+    expect(tx.solicitudExpediente.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          id_expediente: 5,
+          solicitud: {
+            estado: { nombre: { notIn: ["Finalizada", "Cancelada"] } },
+            asignaciones: { some: { id_asignado: 2, fecha_fin: null } },
+          },
+        },
+      })
     );
   });
 
