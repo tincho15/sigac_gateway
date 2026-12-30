@@ -20,4 +20,16 @@ describe("historial.repository", () => {
       select: { id_historial: true },
     });
   });
+
+  test("createHistorialExpediente guarda el registro en la transaccion recibida", async () => {
+    const tx = createPrismaMock();
+    const registro = { id_expediente: 5, id_usuario: 2, accion: "Modificación", detalle: "x" };
+
+    await historialRepository.createHistorialExpediente(tx, registro);
+
+    expect(tx.historialExpediente.create).toHaveBeenCalledWith({
+      data: registro,
+      select: { id_historial: true },
+    });
+  });
 });

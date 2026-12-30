@@ -35,8 +35,7 @@ model Estado {
   id_estado Int    @id @default(autoincrement())
   nombre    String @unique @db.VarChar(50)
 
-  solicitudes           Solicitud[]
-  historialesExpediente HistorialExpediente[]
+  solicitudes Solicitud[]
 
   @@map("estado")
 }
@@ -139,6 +138,7 @@ model Expediente {
   ubicacion                Ubicacion?                @relation(fields: [id_ubicacion], references: [id_ubicacion])
   solicitudesExpedientes   SolicitudExpediente[]
   transferenciasExpediente TransferenciaExpediente[]
+  historiales              HistorialExpediente[]
 
   @@index([id_juzgado])
   @@index([id_ubicacion])
@@ -229,9 +229,8 @@ model SolicitudExpediente {
   id_expediente Int
   observaciones String? @db.Text
 
-  solicitud   Solicitud             @relation(fields: [id_solicitud], references: [id_solicitud])
-  expediente  Expediente            @relation(fields: [id_expediente], references: [id_expediente])
-  historiales HistorialExpediente[]
+  solicitud  Solicitud  @relation(fields: [id_solicitud], references: [id_solicitud])
+  expediente Expediente @relation(fields: [id_expediente], references: [id_expediente])
 
   @@id([id_solicitud, id_expediente])
   @@index([id_expediente])
@@ -258,22 +257,20 @@ model Asignacion {
   @@map("asignacion")
 }
 
+// Cambios de los datos de un expediente. No depende de una solicitud: tambien se
+// corrigen expedientes que solo llegaron por una transferencia
 model HistorialExpediente {
   id_historial  Int      @id @default(autoincrement())
   fecha         DateTime @default(now())
   accion        String   @db.VarChar(100)
   detalle       String?  @db.Text
-  id_solicitud  Int
   id_expediente Int
-  id_estado     Int
   id_usuario    Int
 
-  solicitudExpediente SolicitudExpediente @relation(fields: [id_solicitud, id_expediente], references: [id_solicitud, id_expediente])
-  estado              Estado              @relation(fields: [id_estado], references: [id_estado])
-  usuario             Usuario             @relation(fields: [id_usuario], references: [id_usuario])
+  expediente Expediente @relation(fields: [id_expediente], references: [id_expediente])
+  usuario    Usuario    @relation(fields: [id_usuario], references: [id_usuario])
 
-  @@index([id_solicitud, id_expediente])
-  @@index([id_estado])
+  @@index([id_expediente])
   @@index([id_usuario])
   @@map("historial_expediente")
 }

@@ -22,8 +22,26 @@ class ExpedienteInconsistenteError extends Error {
   }
 }
 
+// Los cambios pedidos dejarian un expediente con datos invalidos
+class ExpedienteInvalidoError extends Error {
+  constructor(message) {
+    super(message);
+    this.name = "ExpedienteInvalidoError";
+  }
+}
+
+// El usuario no es administrador y no tiene asignada una solicitud abierta con el expediente
+class ExpedienteAccessDeniedError extends Error {
+  constructor() {
+    super("No tenés permisos para modificar este expediente");
+    this.name = "ExpedienteAccessDeniedError";
+  }
+}
+
 module.exports = {
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
+  ExpedienteInvalidoError,
+  ExpedienteAccessDeniedError,
 };

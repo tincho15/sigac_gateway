@@ -468,6 +468,7 @@ describe("solicitud.service", () => {
       ficha: null,
       nro_archivo: "1/2020",
       id_juzgado: 1,
+      juzgado: { id_juzgado: 1, numero: "1", nombre: "Civil 1" },
       ubicacion: null,
       ...datos,
     });
@@ -475,8 +476,11 @@ describe("solicitud.service", () => {
     beforeEach(() => {
       solicitudRepository.findSolicitudParaEdicion.mockResolvedValue(abierta);
       solicitudRepository.findTipoById.mockResolvedValue({ id_tipo: 2 });
-      solicitudRepository.findExpedientesParaEdicion.mockResolvedValue([expedienteRegistrado()]);
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([expedienteRegistrado()]);
       solicitudRepository.findDetalleById.mockResolvedValue({ id_solicitud: 1, detalle: true });
+      expedienteRepository.updateExpediente.mockImplementation(async (_tx, _id, cambios) =>
+        expedienteRegistrado(cambios)
+      );
       expedienteRepository.findJuzgadoIds.mockImplementation(async (_tx, ids) => ids);
       expedienteRepository.findExpedientesByIues.mockResolvedValue([]);
       expedienteRepository.findExpedientesByIds.mockImplementation(async (_tx, ids) =>
@@ -542,7 +546,7 @@ describe("solicitud.service", () => {
 
       await editar({ expedientes });
 
-      expect(solicitudRepository.findExpedientesParaEdicion).not.toHaveBeenCalled();
+      expect(expedienteRepository.findExpedientesParaEdicion).not.toHaveBeenCalled();
       expect(expedienteRepository.createExpediente).toHaveBeenCalledWith(tx, expedientes[1].datos);
       expect(solicitudRepository.replaceExpedientes).toHaveBeenCalledWith(tx, 1, [
         { id_expediente: 5, observaciones: "obs" },
@@ -558,9 +562,9 @@ describe("solicitud.service", () => {
         ],
       });
 
-      expect(solicitudRepository.findExpedientesParaEdicion).toHaveBeenCalledWith(tx, [5]);
+      expect(expedienteRepository.findExpedientesParaEdicion).toHaveBeenCalledWith(tx, [5]);
       expect(expedienteRepository.findJuzgadoIds).toHaveBeenCalledWith(tx, [1]);
-      expect(solicitudRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, {
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, {
         ficha: "F-1",
         id_juzgado: 1,
       });
@@ -570,7 +574,7 @@ describe("solicitud.service", () => {
     });
 
     test("falla si un expediente a corregir no existe", async () => {
-      solicitudRepository.findExpedientesParaEdicion.mockResolvedValue([]);
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([]);
 
       await expect(
         editar({ expedientes: [{ id_expediente: 5, cambios: { ficha: "F-1" } }] })
@@ -584,7 +588,7 @@ describe("solicitud.service", () => {
       await expect(
         editar({ expedientes: [{ id_expediente: 5, cambios: { id_juzgado: 8 } }] })
       ).rejects.toThrow(new JuzgadoNotFoundError([8]));
-      expect(solicitudRepository.updateExpediente).not.toHaveBeenCalled();
+      expect(expedienteRepository.updateExpediente).not.toHaveBeenCalled();
     });
 
     test("falla si el expediente queda sin identificadores", async () => {
@@ -598,7 +602,7 @@ describe("solicitud.service", () => {
     });
 
     test("falla si cambia de juzgado un expediente con ubicacion en otro", async () => {
-      solicitudRepository.findExpedientesParaEdicion.mockResolvedValue([
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([
         expedienteRegistrado({ ubicacion: { id_juzgado: 1 } }),
       ]);
 
@@ -608,13 +612,13 @@ describe("solicitud.service", () => {
     });
 
     test("permite cambiar datos si la ubicacion es del mismo juzgado", async () => {
-      solicitudRepository.findExpedientesParaEdicion.mockResolvedValue([
+      expedienteRepository.findExpedientesParaEdicion.mockResolvedValue([
         expedienteRegistrado({ ubicacion: { id_juzgado: 1 } }),
       ]);
 
       await editar({ expedientes: [{ id_expediente: 5, cambios: { ficha: "F-1" } }] });
 
-      expect(solicitudRepository.updateExpediente).toHaveBeenCalled();
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalled();
     });
 
     test("falla si el IUE nuevo pertenece a otro expediente", async () => {
@@ -631,7 +635,7 @@ describe("solicitud.service", () => {
     test("acepta un IUE nuevo que no esta registrado", async () => {
       await editar({ expedientes: [{ id_expediente: 5, cambios: { iue: "2-9/2024" } }] });
 
-      expect(solicitudRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, {
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalledWith(tx, 5, {
         iue: "2-9/2024",
       });
     });
@@ -640,7 +644,7 @@ describe("solicitud.service", () => {
       await editar({ expedientes: [{ id_expediente: 5, cambios: { iue: "2-1/2024" } }] });
 
       expect(expedienteRepository.findExpedientesByIues).not.toHaveBeenCalled();
-      expect(solicitudRepository.updateExpediente).toHaveBeenCalled();
+      expect(expedienteRepository.updateExpediente).toHaveBeenCalled();
     });
 
     describe("historial", () => {
@@ -698,6 +702,12 @@ describe("solicitud.service", () => {
         });
 
         expect(detalleRegistrado().detalle).toBe("Se modificó: expedientes");
+        expect(historialRepository.createHistorialExpediente).toHaveBeenCalledWith(tx, {
+          id_expediente: 5,
+          id_usuario: 1,
+          accion: "Modificación",
+          detalle: "ficha: (vacío) → F-1",
+        });
       });
 
       test("corregir un dato con su mismo valor no cuenta como cambio", async () => {
@@ -706,6 +716,7 @@ describe("solicitud.service", () => {
         });
 
         expect(historialRepository.createHistorial).not.toHaveBeenCalled();
+        expect(historialRepository.createHistorialExpediente).not.toHaveBeenCalled();
       });
 
       test("lista todos los campos modificados en un orden fijo", async () => {

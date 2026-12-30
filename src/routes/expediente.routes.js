@@ -15,4 +15,13 @@ router.get(
   expedienteController.listExpedientes
 );
 
+// Corregir los datos de un expediente: administrador (cualquiera) o funcionario (solo los
+// de una solicitud abierta que tiene asignada, lo restringe el service)
+router.patch(
+  "/:id",
+  authenticate,
+  authorizeRoles(ROLES.ADMINISTRADOR, ROLES.FUNCIONARIO),
+  expedienteController.updateExpediente
+);
+
 module.exports = router;

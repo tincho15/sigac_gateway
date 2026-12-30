@@ -1,7 +1,8 @@
 const historialRepository = require("../repositories/historial.repository");
 const { ACCIONES_HISTORIAL } = require("../utils/constants");
 
-// Registro de los cambios de una solicitud (RF09), que se muestra en su detalle.
+// Registro de los cambios de una solicitud (RF09), que se muestra en su detalle, y de
+// los datos de un expediente.
 // Cada funcion recibe el cliente de la transaccion del cambio (tx): si el cambio
 // falla, tampoco queda el registro. Aca se arma el texto de cada accion.
 
@@ -77,9 +78,36 @@ function registrarModificacion(tx, { id_solicitud, id_usuario, campos }) {
   );
 }
 
+// Datos de un expediente como se muestran en su historial
+const DATOS_EXPEDIENTE = [
+  ["IUE", ({ iue }) => iue],
+  ["ficha", ({ ficha }) => ficha],
+  ["número de archivo", ({ nro_archivo }) => nro_archivo],
+  ["juzgado", ({ juzgado }) => `${juzgado.nombre} (Nº ${juzgado.numero})`, "id_juzgado"],
+];
+
+// anterior y nuevo: el expediente (con su juzgado) antes y despues del cambio. Solo se
+// detallan los datos que quedaron distintos
+function registrarModificacionExpediente(tx, { id_usuario, anterior, nuevo }) {
+  const detalle = DATOS_EXPEDIENTE.filter(([, leer, id]) =>
+    id ? anterior[id] !== nuevo[id] : leer(anterior) !== leer(nuevo)
+  )
+    .map(
+      ([nombre, leer]) => `${nombre}: ${leer(anterior) ?? "(vacío)"} → ${leer(nuevo) ?? "(vacío)"}`
+    )
+    .join("; ");
+  return historialRepository.createHistorialExpediente(tx, {
+    id_expediente: nuevo.id_expediente,
+    id_usuario,
+    accion: ACCIONES_HISTORIAL.MODIFICACION,
+    detalle,
+  });
+}
+
 module.exports = {
   registrarCreacion,
   registrarCambioEstado,
   registrarAsignacion,
   registrarModificacion,
+  registrarModificacionExpediente,
 };

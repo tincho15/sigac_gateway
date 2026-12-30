@@ -1,11 +1,15 @@
 const prisma = require("../config/prisma");
 const expedienteRepository = require("../repositories/expediente.repository");
+const historialService = require("./historial.service");
+const { ROLES } = require("../utils/constants");
 const { toExpedienteListItem } = require("../dtos/expediente.dto");
 const { sinEspaciosEnBarra } = require("../validators/expediente.validator");
 const {
   JuzgadoNotFoundError,
   ExpedienteNotFoundError,
   ExpedienteInconsistenteError,
+  ExpedienteInvalidoError,
+  ExpedienteAccessDeniedError,
 } = require("../errors/expediente.errors");
 
 // Logica de expedientes compartida por solicitudes y transferencias
@@ -255,6 +259,93 @@ async function analizarExpedientes(tx, datosExpedientes, { id_juzgado = null } =
   });
 }
 
+// Corrige los datos de un expediente ya registrado. Despues de aplicar los cambios debe
+// conservar al menos un identificador, su IUE no puede ser de otro expediente y, si
+// tiene ubicacion, debe seguir en el juzgado de esa ubicacion. Que el juzgado nuevo
+// exista lo verifica quien la llama.
+// existente viene de findExpedientesParaEdicion. prefijo (opcional) ubica el expediente
+// en los mensajes cuando se editan varios, p. ej. "expedientes[0]".
+// Devuelve { expediente, huboCambios }: huboCambios es false si los datos quedaron igual,
+// y en ese caso no se registra en el historial.
+async function corregirExpediente(tx, { existente, cambios, id_usuario, prefijo }) {
+  const { id_expediente } = existente;
+  const resultado = { ...existente, ...cambios };
+
+  if (EXPEDIENTE_IDENTIFICADORES.every((campo) => !resultado[campo])) {
+    throw new ExpedienteInvalidoError(
+      `${prefijo ?? "El expediente"} debe conservar al menos uno de: ${EXPEDIENTE_IDENTIFICADORES.join(", ")}`
+    );
+  }
+
+  if (existente.ubicacion && existente.ubicacion.id_juzgado !== resultado.id_juzgado) {
+    throw new ExpedienteInconsistenteError(
+      `${prefijo ? `${prefijo}: el` : "El"} expediente tiene una ubicacion asignada en otro juzgado`
+    );
+  }
+
+  if (cambios.iue && cambios.iue !== existente.iue) {
+    const [otro] = await expedienteRepository.findExpedientesByIues(tx, [cambios.iue]);
+    if (otro && otro.id_expediente !== id_expediente) {
+      throw new ExpedienteInconsistenteError(
+        `${prefijo ? `${prefijo}: el` : "El"} IUE ${cambios.iue} ya pertenece a otro expediente`
+      );
+    }
+  }
+
+  const expediente = await expedienteRepository.updateExpediente(tx, id_expediente, cambios);
+
+  const huboCambios = Object.entries(cambios).some(
+    ([campo, valor]) => existente[campo] !== valor
+  );
+  if (huboCambios) {
+    await historialService.registrarModificacionExpediente(tx, {
+      id_usuario,
+      anterior: existente,
+      nuevo: expediente,
+    });
+  }
+
+  return { expediente, huboCambios };
+}
+
+// Modifica los datos de un expediente en una unica transaccion. Recibe los cambios ya
+// validados por validateUpdateExpediente y devuelve el expediente actualizado. El
+// administrador puede editar cualquiera; el resto de los usuarios, solo los que estan en
+// una solicitud abierta que tienen asignada. Que figure en solicitudes cerradas no lo impide.
+async function updateExpediente({ id_expediente, cambios, user }) {
+  return expedienteRepository.runInTransaction(async (tx) => {
+    const [existente] = await expedienteRepository.findExpedientesParaEdicion(tx, [id_expediente]);
+    if (!existente) {
+      throw new ExpedienteNotFoundError([id_expediente]);
+    }
+
+    if (
+      user.rol.nombre !== ROLES.ADMINISTRADOR &&
+      !(await expedienteRepository.estaEnSolicitudAbiertaAsignada(
+        tx,
+        id_expediente,
+        user.id_usuario
+      ))
+    ) {
+      throw new ExpedienteAccessDeniedError();
+    }
+
+    if (cambios.id_juzgado !== undefined) {
+      const encontrados = await expedienteRepository.findJuzgadoIds(tx, [cambios.id_juzgado]);
+      if (encontrados.length === 0) {
+        throw new JuzgadoNotFoundError([cambios.id_juzgado]);
+      }
+    }
+
+    const { expediente } = await corregirExpediente(tx, {
+      existente,
+      cambios,
+      id_usuario: user.id_usuario,
+    });
+    return expediente;
+  });
+}
+
 async function listExpedientes({ page, limit, filtros }) {
   const { expedientes, total } = await expedienteRepository.findAll(prisma, {
     page,
@@ -272,6 +363,8 @@ async function listExpedientes({ page, limit, filtros }) {
 }
 
 module.exports = {
+  corregirExpediente,
+  updateExpediente,
   EXPEDIENTE_IDENTIFICADORES,
   findMissing,
   camposInconsistentes,
